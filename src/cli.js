@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
 import { argv, copyTo, detectOs, run, wrapped } from './channel.js'
+import { who } from './who.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const GATEWAY = path.join(HERE, '..', 'gateway', 'gateway.py')
@@ -23,7 +24,8 @@ const HELP = `llm-fleet: run, share and use local models on any of your computer
   llm-fleet share MODEL --for 8h    another computer shares it by itself, so you can close this one (30m, 8h, 2d)
   llm-fleet stop [MODEL]            stop it (or everything)
   llm-fleet code [MODEL] [-- ...]   Claude Code using the running model
-  llm-fleet logs MODEL [--follow]
+  llm-fleet logs MODEL [--follow]   what the model is doing
+  llm-fleet who [--follow]          who used what you share: time, key name, result (never prompts)
 
   llm-fleet key add|remove NAME, key list
   llm-fleet computer add NAME --ssh HOST       a computer you can reach with "ssh HOST"
@@ -523,7 +525,7 @@ export async function main(args) {
   const on = pickComputer(cfg, flags)
   const only = (...ok) => { for (const f of Object.keys(flags)) if (!ok.includes(f)) fail(`Unknown option --${f} for "${cmd}".`) }
   const need = () => { if (words.length !== 1) fail(`Say which model: ${Object.keys(cfg.models).join(', ') || 'none set up yet'}.`); return words[0] }
-  if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: llm-fleet code --${on}`)
+  if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs', 'who'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: llm-fleet code --${on}`)
   switch (cmd) {
     case 'start': if (flags.for) fail('--for goes with "share".'); if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
     case 'share': return share(cfg, need(), flags, rest, on)
@@ -539,6 +541,14 @@ export async function main(args) {
       const f = logFile(resolve(cfg, need(), on ?? running().find(r => r.model === words[0])?.computer).computer, words[0])
       if (!fs.existsSync(f)) fail('There is no log yet.')
       spawnSync('tail', ['-n', '60', ...(flags.follow ? ['-f'] : []), f], { stdio: 'inherit' }); return
+    }
+    case 'who': {
+      only('follow'); if (words.length) fail('Use: llm-fleet who [--follow], with --on NAME for another computer.')
+      const sharing = [...new Set(running().filter(r => r.kind !== 'server').map(r => r.computer))]
+      if (!on && sharing.length > 1) fail(`You are sharing from: ${sharing.join(', ')}. Choose one with --on NAME.`)
+      const name = on ?? sharing[0] ?? cfg.default, c = cfg.computers[name]
+      if (!c || c.url) fail('Choose a computer with --on NAME.')
+      return who(name, c, inDir(c, 'access.log'), flags.follow)
     }
     default: fail(`Unknown command "${cmd}". See: llm-fleet help`)
   }

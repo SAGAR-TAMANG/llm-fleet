@@ -120,3 +120,18 @@ test('a stop command that does nothing is reported, not called stopped', async t
   c.models.bg.on.local.stop = `kill $(cat '${pidFile}')`; fs.writeFileSync(f, JSON.stringify(c))
   assert.equal(cli('start', 'bg').code, 0); r = cli('stop'); assert.equal(r.code, 0, r.out); assert.equal(await up(b), 0)
 })
+test('who shows who used a shared model, also live, and strangers cannot control the terminal', async t => {
+  const { cli, home, env } = await setup(), log = path.join(home, 'share', 'access.log')
+  const line = (n, name, path = "'/v1/chat/completions'", status = 200) => `2027-01-01 10:00:${n} ${name} POST ${path} ${status} 1.5s\n`
+  let r = cli('who'); assert.equal(r.code, 0, r.out); assert.match(r.out, /Nobody has used/)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.writeFileSync(log, line(10, 'too-old') + Array.from({ length: 18 }, (_, i) => line(11 + i, 'anna')).join('') + line(40, '-', "'/\u001b[2J'", 401) + line(41, 'ben', "'/v1/messages'", 'client-left'))
+  r = cli('who'); assert.equal(r.code, 0, r.out); assert.equal(r.out.trim().split('\n').length, 20); assert.doesNotMatch(r.out, /too-old|\u001b/)
+  assert.match(r.out, /10:00:11 +anna +chat +ok +1\.5s/); assert.match(r.out, /\(no valid key\).*refused: missing or wrong key/); assert.match(r.out, /ben +chat +left before the end/)
+  assert.equal(cli('who', 'anna').code, 1)
+  const p = spawn(process.execPath, [path.join(here, '..', 'bin', 'llm-fleet.js'), 'who', '--follow'], { env }); t.after(() => p.kill())
+  let out = ''; p.stdout.on('data', d => { out += d })
+  assert.ok(await wait(() => /ben/.test(out))); fs.appendFileSync(log, line(50, 'cleo')); assert.ok(await wait(() => /cleo/.test(out)))
+  assert.equal(out.trim().split('\n').length, 21, 'each line once')
+  fs.writeFileSync(log, line(51, 'dora')); assert.ok(await wait(() => /dora/.test(out)), 'goes on after the log is emptied')
+})

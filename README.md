@@ -83,7 +83,7 @@ llm-fleet computer add friend --url https://your-address.ts.net
 llm-fleet code --friend
 ```
 
-**What protects it.** A [key checker](gateway/gateway.py), one Python file with no dependencies, lets through only requests to the model, and only with a key. Each person has their own key, and removing it works at once. Only hashes of keys are stored. The log holds names, times and results, never prompts. One request runs at a time, with at most 8 open in total and 3 per key.
+**What protects it.** A [key checker](gateway/gateway.py), one Python file with no dependencies, lets through only requests to the model, and only with a key. Each person has their own key, and removing it works at once. Only hashes of keys are stored. The log holds names, times and results, never prompts; `llm-fleet who` shows it. One request runs at a time, with at most 8 open in total and 3 per key.
 
 > [!IMPORTANT]
 > The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.
@@ -119,6 +119,7 @@ With `--for`, the other computer runs the model, the address and the key checker
 | `llm-fleet share MODEL --for 8h` | The same, run by the other computer alone, so you can close yours |
 | `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
 | `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
+| `llm-fleet who [--follow]` | Who used what you share: time, key name and result |
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
 | `llm-fleet doctor` | Check every computer |
 

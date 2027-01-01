@@ -43,6 +43,7 @@ test('goes on without this computer, and catches up on keys and stop', async t =
   let r = await cli('share', 'big', '--for', '1h'); assert.equal(r.code, 0, r.out); assert.match(r.out, /https:\/\/far\.test\/v1[^]*close this computer/)
   assert.equal(await shared(anna), 200); assert.equal(await shared('sk-wrong'), 401)
   assert.match((await cli('status')).out, /big on far: shared by itself until/)
+  assert.match((await cli('who')).out, /  anna +model list +ok +[\d.]+s\n[^\n]*\(no valid key\) +model list +refused: missing or wrong key/)
   assert.match((await cli('share', 'big')).out, /runs it by itself/); assert.match((await cli('start', 'big')).out, /already running/)
   r = await cli('key', 'remove', 'ben'); assert.equal(r.code, 0, r.out); assert.equal(await shared(ben), 401)
 

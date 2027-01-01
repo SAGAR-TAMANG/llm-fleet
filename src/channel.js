@@ -81,6 +81,32 @@ export function run(computer, { unix, windows }) {
     : spawnSync('ssh', [...SSH, '--', computer.ssh, isWin(computer) ? powershell(windows) : `bash -c ${sq(unix)}`], { encoding: 'utf8', timeout: 40000, input: '' })
   return { ok: r.status === 0, out: (r.stdout || '').replace(/\r/g, '').trim(), err: (r.stderr || '').trim() }
 }
+/** Words that print the last lines of a file, then whatever was added each time a line arrives on standard input. */
+export function reader(computer, file, lines) {
+  const unix = `f=${sq(file)}; n=-1
+while read -r _; do
+  s=$(wc -c < "$f" 2>/dev/null | tr -d ' ') || s=0; s=\${s:-0}
+  if [ $n -lt 0 ]; then [ $s -gt 0 ] && head -c $s "$f" | tail -n ${lines}
+  else [ $s -lt $n ] && n=0; [ $s -gt $n ] && tail -c +$((n + 1)) "$f" | head -c $((s - n)); fi
+  n=$s
+done; exit 0`
+  // opened so that the key checker can go on writing to it
+  const windows = `$f = ${psq(file)}; $n = -1; $out = [Console]::OpenStandardOutput()
+foreach ($line in $input) {
+  if (-not (Test-Path -LiteralPath $f)) { $n = 0; continue }
+  $s = New-Object IO.FileStream((Resolve-Path -LiteralPath $f).ProviderPath, 'Open', 'Read', 'ReadWrite,Delete')
+  try {
+    $first = $n -lt 0
+    if ($first) { $n = [Math]::Max(0, $s.Length - 65536) } elseif ($s.Length -lt $n) { $n = 0 }
+    $null = $s.Seek($n, 'Begin'); $b = New-Object byte[] ($s.Length - $n); $got = $s.Read($b, 0, $b.Length); $n += $got
+  } finally { $s.Dispose() }
+  if ($first) { $t = [Text.Encoding]::UTF8.GetString($b, 0, $got).TrimEnd() -split "\`n"; $b = [Text.Encoding]::UTF8.GetBytes((($t | Select-Object -Last ${lines}) -join "\`n") + "\`n"); $got = $b.Length }
+  $out.Write($b, 0, $got); $out.Flush()
+}
+[Environment]::Exit(0)`
+  if (!computer.ssh) return ['bash', ['-c', unix]]
+  return ['ssh', [...SSH, '--', computer.ssh, isWin(computer) ? powershell(windows) : `bash -c ${sq(unix)}`]]
+}
 /** Works out which system an SSH computer runs. */
 export function detectOs(ssh) {
   const go = cmd => spawnSync('ssh', [...SSH, '--', ssh, cmd], { encoding: 'utf8', timeout: 30000, input: '' })
