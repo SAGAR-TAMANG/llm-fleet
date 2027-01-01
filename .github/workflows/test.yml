@@ -14,8 +14,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      - run: npm test > test.log 2>&1 || { cat test.log; exit 1; }
+      - name: Show what failed on the summary page
+        if: failure()
+        run: |
+          text=$(sed -n '/failing tests/,$p' test.log | head -60)
+          echo "::error title=Failed test::${text//$'\n'/%0A}"
