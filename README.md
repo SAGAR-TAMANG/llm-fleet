@@ -126,7 +126,7 @@ Without a flag, commands use your default computer. Change it with `llm-fleet co
 
 ## Limits
 
-Version 0.1, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested over SSH on Windows 11 with a small stand-in for the model. You cannot type the commands on Windows yet.
+Version 0.1, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. You cannot type the commands on Windows yet.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 
