@@ -21,6 +21,7 @@ node bin/llm-fleet.js help
 |---|---|
 | `src/cli.js` | Commands |
 | `src/supervisor.js` | Background process that keeps one server running |
+| `src/away.js` | Stays in touch with a computer that shares by itself (`--for`) |
 | `src/channel.js` | Starts and stops commands here, or over SSH on macOS, Linux and Windows |
 | `src/config.js` | Settings, keys and the list of running servers |
 | `gateway/gateway.py` | Key checker for sharing |

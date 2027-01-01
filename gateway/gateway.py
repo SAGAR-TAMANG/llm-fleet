@@ -7,10 +7,15 @@
 llm-fleet adds --keys-from-stdin: the key list then comes from the computer that started this, as a line "keys {...}"
 each time it changes. It is kept in memory only, and keys.json here is ignored.
 
+For "share --for 8h", this computer runs everything by itself until the time is up:
+  launch      reads a job from standard input and starts "host" so that it survives the end of the connection
+  host        runs the model, the key checker and the address, and ends all three
+  attend ID   a connection to a running host: passes on new key lists and "stop", and reports how it is doing
+
 Only the calls in ALLOWED get through. Prompts and replies are never logged. While serving, it expects a line on
 standard input at least every 90 seconds (the program that started it sends them) and otherwise takes itself offline.
 """
-import hashlib, hmac, http.client, json, os, queue, re, secrets, shutil, socketserver, subprocess, sys, threading, time
+import hashlib, hmac, http.client, json, os, queue, re, secrets, shutil, signal, socketserver, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +35,8 @@ SENT = None         # with --keys-from-stdin: the key list received last
 def load_keys():
     if SENT is not None:
         return SENT
+    if KEYS == F_KEYS:
+        return get(F_KEYS) or {}        # unreadable means nobody gets in
     try:
         with open(KEYS, encoding="utf-8") as f:
             return json.load(f)
@@ -61,6 +68,34 @@ def ask_model(path):
 
 
 turn, state, waiting = threading.Lock(), threading.Lock(), {}
+
+
+# files of a host, next to this one
+F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG = (os.path.join(HERE, "host" + x) for x in (".json", "-job.json", "-keys.json", "-stop", ".log"))
+
+
+def put(path, obj):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    for i in range(40):     # Windows refuses while someone else is reading the file
+        try:
+            return os.replace(path + ".tmp", path)
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.05)
+
+
+def get(path):
+    for _ in range(40):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except PermissionError:
+            time.sleep(0.05)
+        except (FileNotFoundError, ValueError):
+            return None
+    return None
 
 
 class Gone(Exception):
@@ -275,6 +310,223 @@ class Server(ThreadingHTTPServer):
         pass
 
 
+def address(mode):
+    """Foreground mode: Tailscale drops the address again when this process ends."""
+    cmd = [TAILSCALE, "funnel" if mode == "--funnel" else "serve", str(PORT)]
+    if not WINDOWS:     # the shell around it ends it when this process is gone, even after a crash
+        cmd = ["/bin/sh", "-c", f'"$@" & t=$!; trap "kill $t; wait $t; exit 0" TERM; while kill -0 $t 2>/dev/null && kill -0 {os.getpid()} 2>/dev/null; do sleep 1; done; kill $t 2>/dev/null', "sh"] + cmd
+    ts = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, **QUIET)
+    if WINDOWS:
+        die_with_me(ts)
+    url = None
+    try:
+        dns = json.loads(subprocess.run([TAILSCALE, "status", "--json"], capture_output=True, timeout=15, **QUIET).stdout)["Self"]["DNSName"].rstrip(".")
+        url = f"https://{dns}"
+        print(f"gateway: address {url}/v1", flush=True)
+    except Exception:
+        pass
+    return ts, url
+
+
+WINDOWS = os.name == "nt"
+QUIET = {"creationflags": 0x08000000} if WINDOWS else {}        # no console window
+
+
+def die_with_me(process):
+    """Windows: ends that process when this one is gone, even after a crash."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    job, size = k.CreateJobObjectW(None, None), 144 if sys.maxsize > 2**32 else 112
+    limits = ctypes.create_string_buffer(size)          # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    limits[16:20] = (0x2000).to_bytes(4, "little")      # LimitFlags: kill everything in it when the last handle closes
+    if not (job and k.SetInformationJobObject(job, 9, limits, size) and k.AssignProcessToJobObject(job, int(process._handle))):
+        print(f"gateway: Tailscale may keep running after a crash (error {ctypes.get_last_error()})", flush=True)
+
+
+def launch():
+    job = json.loads(sys.stdin.readline())
+    old = get(F_STATE)
+    if old and old["phase"] != "ended" and abs(time.time() - old["beat"]) < 20:
+        sys.exit(f"{old['model']} is already being shared from that computer by itself.")
+    if os.path.exists(F_STOP):
+        os.remove(F_STOP)
+    put(F_KEYS, job.pop("keys"))
+    put(F_JOB, job)
+    put(F_STATE, {"id": job["id"], "model": job["model"], "phase": "starting", "beat": time.time()})
+    # Windows ends everything a connection started when it closes, unless it is told to break away
+    how = {"creationflags": 0x08000000 | 0x200 | 0x01000000} if WINDOWS else {"start_new_session": True}
+    with open(F_LOG, "w", encoding="utf-8") as log:
+        subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "host"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **how)
+    print("gateway: launched")
+
+
+def host():
+    """The engine runs inside the same script that a connected computer uses, and this process sends its signals. If this
+    process dies, the signals end and the script stops the engine."""
+    global PORT, MODEL_PORT, KEYS
+    job = get(F_JOB)
+    os.remove(F_JOB)
+    KEYS, PORT, MODEL_PORT, mode = F_KEYS, job["sharePort"], job["modelPort"], job["mode"]
+    state, asked = {"id": job["id"], "model": job["model"], "phase": "starting"}, []
+    for s in ("SIGTERM", "SIGINT"):
+        signal.signal(getattr(signal, s), lambda *a: asked.append(1))
+    if WINDOWS:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)      # do not go to sleep while sharing
+    elif sys.platform == "darwin":
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)
+    engine = subprocess.Popen(job["engine"], stdin=subprocess.PIPE, **QUIET)
+    ts = srv = None
+    beat, end = [0], [time.monotonic() + job["timeout"], float("inf")]
+
+    def say(line):
+        try:
+            engine.stdin.write(line)
+            engine.stdin.flush()
+        except OSError:
+            pass
+
+    def save(**k):
+        state.update(k, beat=time.time(), left=round(min(end[0] - time.monotonic(), end[1] - time.time())) if end[1] < 1e18 else None)
+        put(F_STATE, state)
+
+    def why():
+        """Keeps things going, and says why they should end."""
+        if time.monotonic() - beat[0] >= 5:
+            beat[0] = time.monotonic()
+            say(b"beat\n")
+            save()
+        if asked or os.path.exists(F_STOP):
+            return "stopped"
+        if engine.poll() is not None:
+            return "the model stopped by itself"
+        if ts and ts.poll() is not None:
+            return "Tailscale took the address down"
+        if time.monotonic() >= end[0] or time.time() >= end[1]:     # the second also counts time spent asleep
+            return "time" if state["phase"] == "online" else "it took too long to start"
+
+    def log():
+        with open(F_LOG, encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+    def ready():
+        if "LLM_STARTED" not in log():      # an answer could come from another program
+            return False
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=2)
+            c.request("GET", "/health")
+            if c.getresponse().status == 503:
+                return False
+            return bool(ask_model("/v1/models")["data"])
+        except Exception:
+            return False
+
+    reason = None
+    try:
+        if not TAILSCALE:
+            reason = "Tailscale is not installed there"
+        while not reason and not ready():
+            reason = why()
+            time.sleep(0.5)
+        if not reason:
+            srv = Server(("127.0.0.1", PORT), H)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            ts, url = address(mode)
+            end[0] = time.monotonic() + 180
+            while not reason and not re.search(r"Available (on the internet|within)", log()):
+                reason = why()
+                time.sleep(0.5)
+        if not reason:
+            end[:] = [time.monotonic() + job["seconds"], time.time() + job["seconds"]]
+            save(phase="online", url=url)
+        while not reason:
+            reason = why()
+            time.sleep(0.5)
+    except Exception as e:
+        reason = f"{type(e).__name__}: {e}"
+    finally:
+        print(f"gateway: going offline ({reason})", flush=True)
+        if ts and ts.poll() is None:
+            ts.terminate()
+            ts.wait()
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+        say(b"stop\n")
+        try:
+            engine.stdin.close()
+        except OSError:
+            pass
+        sure = True
+        for _ in range(60):
+            if engine.poll() is not None:
+                break
+            save()
+            time.sleep(0.5)
+        else:
+            sure = False
+            engine.kill()
+        try:
+            os.remove(F_KEYS)
+        except OSError:
+            pass
+        save(phase="ended", reason=reason, still=not sure or "LLM_STILL_RUNNING" in log())
+
+
+def attend(want):
+    heard, out = [time.monotonic()], threading.Lock()
+
+    def tell(text):
+        with out:
+            sys.stdout.buffer.write((text + "\n").encode("utf-8", "replace"))
+            sys.stdout.buffer.flush()
+
+    def listen():
+        for line in sys.stdin:
+            heard[0] = time.monotonic()
+            if line.startswith("keys "):
+                try:
+                    new = json.loads(line[5:])
+                    put(F_KEYS, {str(n): {"sha256": str(v["sha256"])} for n, v in new["keys"].items()})
+                    tell(f"gateway: using key list {new['id']}")
+                except Exception as e:
+                    tell(f"gateway: could not use the key list ({type(e).__name__})")
+            elif line.strip() == "stop":
+                open(F_STOP, "w").close()
+        os._exit(0)
+
+    first = get(F_STATE)
+    if not first or first["id"] != want:
+        return tell('gateway: state {"phase": "ended", "reason": "it is no longer running"}')
+    threading.Thread(target=listen, daemon=True).start()
+    pos, seen, last, changed = max(0, os.path.getsize(F_LOG) - 20000), None, None, time.monotonic()
+    while time.monotonic() - heard[0] < 90:
+        s = get(F_STATE) or {}
+        if s.get("id") != want:
+            return tell('gateway: state {"phase": "ended", "reason": "it is no longer running"}')
+        with open(F_LOG, "rb") as f:
+            f.seek(pos)
+            new = f.read()
+        new = new[:new.rfind(b"\n") + 1]
+        if new:
+            pos += len(new)
+            tell(new.decode("utf-8", "replace").rstrip("\n"))
+        if s["beat"] != last:
+            last, changed = s["beat"], time.monotonic()
+        if s["phase"] != "ended" and time.monotonic() - changed > 30:
+            s.update(phase="ended", reason="it ended unexpectedly, for example because that computer restarted")
+        if (s["phase"], s.get("url")) != seen:
+            seen = s["phase"], s.get("url")
+            tell("gateway: state " + json.dumps({k: s.get(k) for k in ("phase", "url", "left", "reason", "still")}))
+        if s["phase"] == "ended":
+            return
+        time.sleep(0.5)
+
+
 def serve(opts):
     global PORT, MODEL_PORT, SENT
     mode = "--funnel" if "--funnel" in opts else "--tailnet" if "--tailnet" in opts else ""
@@ -304,21 +556,14 @@ def serve(opts):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=listen, daemon=True).start()
     print(f"gateway: checking keys on 127.0.0.1:{PORT}", flush=True)
-    ts = None
-    if mode:    # foreground mode: Tailscale drops the address again when this process ends
-        ts = subprocess.Popen([TAILSCALE, "funnel" if mode == "--funnel" else "serve", str(PORT)], stdin=subprocess.DEVNULL)
-        try:
-            dns = json.loads(subprocess.run([TAILSCALE, "status", "--json"], capture_output=True, timeout=15).stdout)["Self"]["DNSName"].rstrip(".")
-            print(f"gateway: address https://{dns}/v1", flush=True)
-        except Exception:
-            pass
+    ts = address(mode)[0] if mode else None
     try:
         while time.time() - beat[0] < 90 and (ts is None or ts.poll() is None):
             time.sleep(1)
         print("gateway: going offline", flush=True)
     finally:
         if ts and ts.poll() is None:
-            ts.kill()
+            ts.terminate()
             ts.wait()
 
 
@@ -327,6 +572,10 @@ def main():
     cmd = a[0] if a else ""
     if cmd == "serve":
         return serve(a[1:])
+    if cmd in ("launch", "host"):
+        return launch() if cmd == "launch" else host()
+    if cmd == "attend" and len(a) == 2:
+        return attend(a[1])
     keys = load_keys()
     if cmd == "list":
         for n, v in keys.items():

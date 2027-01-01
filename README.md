@@ -79,6 +79,7 @@ llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
 | `llm-fleet share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
+| `llm-fleet share MODEL --for 8h` | The same, but the other computer runs it by itself, so you can close yours |
 | `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
 | `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
@@ -100,6 +101,16 @@ llm-fleet computer add friend --url https://your-address.ts.net
 llm-fleet code --friend
 ```
 
+### Share with your laptop closed
+
+```bash
+llm-fleet share big --desktop --for 8h      # 30m, 8h, 2d; at most 7d
+```
+
+Normally sharing ends when your laptop sleeps. With `--for`, the other computer runs the model, the address and the key check by itself, and ends all of it when the time is up, even if it never hears from you again. `llm-fleet stop` ends it sooner.
+
+Every request is still checked there. If you add or remove a key while that computer cannot be reached, you are told so, and the change is sent when your laptop can reach it again. Until then a removed key still works, which is why `--for` always needs a time.
+
 ```mermaid
 flowchart LR
   A[Friend's app<br>with a key] -- HTTPS --> B[Tailscale Funnel]
@@ -109,20 +120,20 @@ flowchart LR
   end
 ```
 
-**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. The key list stays on the computer you type on, as hashes only, and is sent to whichever computer is sharing. Removing a key works at once, and the command tells you if a computer did not confirm it. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
+**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. The key list stays on the computer you type on, as hashes only, and is sent to whichever computer is sharing. That computer saves it only for `--for`, until the sharing ends. Removing a key works at once, and the command tells you if a computer did not confirm it. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
 
 > [!IMPORTANT]
 > The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.
 
 ## How it stops things
 
-While a model runs on another computer, yours sends it a signal every few seconds. If the signals end, the other computer stops the model by itself. So the computer you start from has to stay awake.
+While a model runs on another computer, yours sends it a signal every few seconds. If the signals end, the other computer stops the model by itself. So the computer you start from has to stay awake, unless you share with `--for`.
 
 `llm-fleet stop` checks that the port is really free again, and tells you if it is not.
 
 ## Status
 
-Version 0.1, used from a Mac with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. Windows works as the computer that runs the model, not as the one you type on.
+Version 0.1, used from a Mac with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new: it was tested over SSH on Windows 11 with a small stand-in for the model. Windows works as the computer that runs the model, not as the one you type on.
 
 **Looking for something else?** [llama-swap](https://github.com/mostlygeek/llama-swap) switches models automatically when an app asks for one by name. [LM Link](https://lmstudio.ai/link) connects your own devices if you use LM Studio.
 

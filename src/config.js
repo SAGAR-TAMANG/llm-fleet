@@ -11,13 +11,15 @@ export const CONFIG = path.join(CONFIG_DIR, 'config.json')
 const SECRETS = path.join(CONFIG_DIR, 'secrets.json')
 const KEYS = path.join(CONFIG_DIR, 'keys.json')
 export const RUN_DIR = path.join(DATA_DIR, 'run')
+// shares that another computer runs by itself; kept until they end, also when this computer restarts
+export const AWAY_DIR = path.join(DATA_DIR, 'away')
 
 export function fail(msg) { const e = new Error(msg); e.expected = true; throw e }
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 // flags the program uses itself, so no computer or setting may take these names
-export const RESERVED = ['on', 'private', 'replace', 'alongside', 'help', 'version', 'ssh', 'url', 'key', 'command', 'path', 'context', 'port', 'bin', 'background', 'stop', 'cwd', 'dir', 'python', 'set', 'follow']
+export const RESERVED = ['on', 'private', 'replace', 'alongside', 'help', 'version', 'ssh', 'url', 'key', 'command', 'path', 'context', 'port', 'bin', 'background', 'stop', 'cwd', 'dir', 'python', 'set', 'follow', 'for']
 
-function read(file, fallback) {
+export function read(file, fallback) {
   let text
   try { text = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code === 'ENOENT') return fallback; throw e }
   try { return JSON.parse(text) } catch (e) { fail(`${file} is not valid JSON: ${e.message}`) }

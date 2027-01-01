@@ -6,8 +6,8 @@ import crypto from 'node:crypto'
 import readline from 'node:readline/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
-import { argv, copyTo, detectOs, run } from './channel.js'
+import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
+import { argv, copyTo, detectOs, run, wrapped } from './channel.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const GATEWAY = path.join(HERE, '..', 'gateway', 'gateway.py')
@@ -20,6 +20,7 @@ const HELP = `llm-fleet: run, share and use local models on any of your computer
   llm-fleet start MODEL             start a model in the background
   llm-fleet share MODEL             also give it a public address (Tailscale Funnel); callers need a key
   llm-fleet share MODEL --private   the same, only for your own Tailscale devices
+  llm-fleet share MODEL --for 8h    another computer shares it by itself, so you can close this one (30m, 8h, 2d)
   llm-fleet stop [MODEL]            stop it (or everything)
   llm-fleet code [MODEL] [-- ...]   Claude Code using the running model
   llm-fleet logs MODEL [--follow]
@@ -123,6 +124,7 @@ function supervise(job) {
   return p
 }
 async function end(r, quiet) {
+  if (r.kind === 'away') return endAway(r, quiet)
   if (!quiet) console.log(r.kind === 'share' ? `Taking ${r.model} offline...` : `Stopping ${r.model} on ${r.computer}...`)
   try { process.kill(r.pid, 'SIGTERM') } catch {}
   for (let i = 0; i < 175; i++) { if (!running().some(x => x.pid === r.pid)) return confirm(r); await sleep(200) }
@@ -164,7 +166,7 @@ async function start(cfg, model, flags, rest, on) {
   const { computer, entry } = resolve(cfg, model, on)
   const target = cfg.computers[computer]
   const { replace, alongside, private: _p, ...settings } = flags
-  const have = running().filter(r => r.kind === 'server')
+  const have = running().filter(r => r.kind !== 'share')
   const same = have.find(r => r.computer === computer && r.model === model)
   if (same && !replace) {
     if (Object.keys(settings).length || rest.length) fail(`${model} is already running on ${computer}. Add --replace to restart it with new settings.`)
@@ -196,6 +198,14 @@ async function start(cfg, model, flags, rest, on) {
   console.log(`${model} is running on ${computer}${got.ctx ? ` with ${got.ctx.toLocaleString('en-US')} tokens of context` : ''}.\n  Address on this computer: ${localUrl(entry)}   (for apps: ${localUrl(entry)}/v1)`)
   return running().find(r => r.pid === p.pid)
 }
+/** Stops what is in the way of a new server, if that is allowed. */
+async function makeRoom(computer, port, replace) {
+  for (const r of running().filter(r => r.kind !== 'share' && (r.computer === computer || r.port === port))) {
+    if (!replace) fail(`${r.model} is running on ${r.computer}. Add --replace to stop it first.`)
+    await stopServer(r)
+  }
+  if (await portBusy(port)) fail(`Port ${port} on this computer is in use by something this program did not start.`)
+}
 async function stopServer(r) {
   for (const s of running()) if (s.kind === 'share' && s.computer === r.computer && s.model === r.model) await end(s)
   await end(r)
@@ -223,11 +233,70 @@ function gateway(name, c) {
   }
   return [c.python || (c.os === 'windows' ? 'python' : 'python3'), '-u', inDir(c, 'gateway.py')]
 }
+const when = t => new Date(t).toLocaleString([], { hour: '2-digit', minute: '2-digit', ...(t - Date.now() > 72e6 ? { weekday: 'short' } : {}) })
+const needKey = () => { if (!Object.keys(keys().keys).length) fail('Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME') }
+const stayInTouch = entry => { const p = spawn(process.execPath, [path.join(HERE, 'away.js'), entry], { detached: true, stdio: 'ignore' }); p.unref(); return p }
+/** Gets back in touch with computers that share by themselves, for example after this one restarted. */
+async function revive() {
+  let files = []
+  try { files = fs.readdirSync(AWAY_DIR).filter(f => f.endsWith('.json')).map(f => path.join(AWAY_DIR, f)) } catch { return }
+  const have = running(), lost = files.filter(f => !have.some(r => r.entry === f))
+  for (const f of lost) stayInTouch(f)
+  for (let i = 0; lost.length && i < 40 && !lost.every(f => !fs.existsSync(f) || running().some(r => r.entry === f && r.connected)); i++) await sleep(200)
+}
+/** share --for: the other computer runs the model, the key checker and the address by itself until the time is up. */
+async function shareAway(cfg, model, { for: time, private: mine, replace, alongside: _a, ...settings }, rest, on) {
+  const { computer, entry } = resolve(cfg, model, on), c = cfg.computers[computer]
+  const [, n, unit] = String(time).match(/^(\d{1,4})([smhd])$/) || fail('--for needs a time, such as 30m, 8h or 2d.')
+  const seconds = n * { s: 1, m: 60, h: 3600, d: 86400 }[unit]
+  if (!seconds || seconds > 7 * 86400) fail('--for can be at most 7d.')
+  if (!c.ssh) fail('--for is for a model on another computer. When this computer is closed, its own models stop too.')
+  needKey()
+  const { command, stop } = fill(entry, settings), words = gateway(computer, c)
+  await makeRoom(computer, entry.port, replace)
+  const spec = { command: [command, extraArgs(rest, c.os === 'windows')].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
+  const id = crypto.randomUUID(), timeout = entry.timeout || 300
+  const job = { id, model, engine: wrapped(c, spec), modelPort: entry.port, sharePort: c.sharePort || 8099, mode: mine ? '--tailnet' : '--funnel', seconds, timeout, keys: keys().keys }
+  const ascii = JSON.stringify(job).replace(/[\u007f-\uffff]/g, x => `\\u${x.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  const r = spawnSync(...argv(c, [...words, 'launch']), { encoding: 'utf8', input: ascii + '\n', timeout: 40000 })
+  if (r.status !== 0) fail(`${computer} could not start it (it needs Python 3):\n${(r.stderr || r.stdout || '').trim()}`)
+  const log = logFile(computer, model), file = path.join(AWAY_DIR, `${computer}.json`)
+  fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '', { mode: 0o600 })
+  fs.rmSync(`${file}.stop`, { force: true })
+  write(file, { kind: 'away', id, computer, model, port: entry.port, private: !!mine, target: c, words, log, started: Date.now() })
+  const p = stayInTouch(file)
+  let note = false, got
+  await until(p, log, timeout + 200, async () => {
+    const link = tail(log, 60).match(/https:\/\/login\.tailscale\.com\/\S+/)
+    if (link && !note) { note = true; console.log(`\nTailscale needs your approval once. Open this, approve, and wait here:\n  ${link[0]}`) }
+    got = running().find(x => x.pid === p.pid)
+    return got?.phase === 'online'
+  }, `Starting ${model} on ${computer}`)
+  console.log(`${mine ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'} until ${when(got.until)}: ${got.url}/v1\nModel name for apps: llm-fleet   (now ${model})\n${computer} runs this by itself, so you can close this computer. Take it offline sooner with: llm-fleet stop`)
+}
+async function endAway(r, quiet) {
+  if (!quiet) console.log(`Taking ${r.model} offline and stopping it on ${r.computer}...`)
+  fs.writeFileSync(`${r.entry}.stop`, '')
+  for (let i = 0; i < 250; i++) {
+    const now = running().find(x => x.pid === r.pid)
+    if (!now) {
+      const last = [...fs.readFileSync(r.log, 'utf8').matchAll(/^gateway: state (\{.*\})/gm)].pop()
+      if (last && JSON.parse(last[1]).still) fail(`It is offline, but ${r.model} may still be running on ${r.computer}: it did not confirm that it stopped. Log: ${r.log}`)
+      return
+    }
+    if (i > 75 && !now.connected) break
+    await sleep(200)
+  }
+  fail(`${r.computer} cannot be reached, so ${r.model} is STILL ONLINE there. It will be stopped as soon as this computer can reach it${r.until ? `, and it ends by itself at ${when(r.until)} in any case` : ''}.`)
+}
 async function share(cfg, model, flags, rest, on) {
+  if (flags.for !== undefined) return shareAway(cfg, model, flags, rest, on)
   const { computer } = resolve(cfg, model, on), c = cfg.computers[computer]
+  const away = running().find(r => r.kind === 'away' && r.computer === computer)
+  if (away && !flags.replace) fail(`${away.model} is already shared from ${computer}, which runs it by itself. Add --replace to stop it first.`)
   const old = running().find(r => r.kind === 'share' && r.computer === computer)
   if (old && old.model === model && !flags.replace) return console.log(`${model} is already shared at ${old.url || 'its address'}`)
-  if (!Object.keys(keys().keys).length) fail('Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME')
+  needKey()
   const words = gateway(computer, c)
   const works = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
   if (works.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(works.stderr || works.stdout || '').trim()}`)
@@ -260,6 +329,15 @@ async function status(cfg) {
     console.log(`${r.model} on ${r.computer}: ${up ? `running, ${min} min${up.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}` : 'starting or not answering'}\n  this computer: ${localUrl(r)}/v1\n  ${s ? `${s.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${s.url || ''}/v1` : 'not shared'}`)
   }
   for (const s of all) if (s.kind === 'share' && !servers.some(r => r.computer === s.computer && r.model === s.model)) console.log(`${s.computer}: still shared at ${s.url}, but its model has stopped. Run: llm-fleet stop`)
+  for (const r of all.filter(r => r.kind === 'away')) {
+    const left = r.until ? `${when(r.until)}` : 'its time is up', up = r.connected && await info(localUrl(r)).catch(() => null)
+    console.log(`${r.model} on ${r.computer}: ${r.phase === 'online' || r.until ? `shared by itself until ${left}` : 'starting'}${up?.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}`)
+    if (!r.connected) console.log(`  ${r.computer} cannot be reached right now, so this may be out of date`)
+    else console.log(`  this computer: ${localUrl(r)}/v1`)
+    if (r.url) console.log(`  ${r.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${r.url}/v1`)
+    if (!hasKeys(r, keys().id)) console.log(`  your latest key change has NOT reached ${r.computer} yet`)
+    if (fs.existsSync(`${r.entry}.stop`)) console.log('  it will be stopped as soon as it can be reached')
+  }
   const remote = Object.entries(cfg.computers).filter(([, c]) => c.url), sec = secrets()
   for (const [n, c] of remote) console.log(`${n}: ${await info(c.url, sec[n]).then(i => `answering with ${i.id}`, e => e.status === 401 ? 'key refused' : 'not reachable')} (${c.url})`)
 }
@@ -267,7 +345,7 @@ async function stop(cfg, model, on) {
   const all = running().filter(r => (!model || r.model === model) && (!on || r.computer === on))
   if (!all.length) return console.log(model ? `${model} is not running.` : 'Nothing is running.')
   for (const r of all.filter(r => r.kind === 'share')) await end(r)
-  for (const r of all.filter(r => r.kind === 'server')) await end(r)
+  for (const r of all.filter(r => r.kind !== 'share')) await end(r)
   console.log('Stopped.')
 }
 async function ask(q, hidden) {
@@ -280,7 +358,7 @@ async function code(cfg, words, rest, on) {
   let model = words[0], url, key = 'local'
   if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
   else {
-    const all = running().filter(r => r.kind === 'server' && (!model || r.model === model) && (!on || r.computer === on))
+    const all = running().filter(r => r.kind !== 'share' && (!model || r.model === model) && (!on || r.computer === on))
     if (!all.length) fail(`${model || 'No model'} is ${model ? 'not ' : ''}running. Start one with: llm-fleet start MODEL`)
     if (all.length > 1) fail(`Several are running (${all.map(r => `${r.model} on ${r.computer}`).join(', ')}). Say which one.`)
     url = localUrl(all[0])
@@ -389,6 +467,7 @@ function doctor(cfg) {
   }
   console.log(`Claude Code: ${spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'not installed'}`)
 }
+const hasKeys = (r, id) => { try { return fs.readFileSync(r.log, 'utf8').includes(`using key list ${id}`) } catch { return false } }
 async function key([cmd, name, ...more], on) {
   if (!['add', 'remove', 'list'].includes(cmd) || more.length || (cmd === 'list' ? name : !NAME.test(name || ''))) fail('Use: llm-fleet key add NAME, key remove NAME or key list')
   const all = keys().keys
@@ -404,16 +483,18 @@ async function key([cmd, name, ...more], on) {
     all[name] = { sha256: crypto.createHash('sha256').update(k).digest('hex'), added: new Date().toLocaleDateString('sv') }
     console.log(`Key for ${name} (shown only once, save it now):\n${k}\n`)
   } else delete all[name]
-  const { id } = saveKeys(all), shares = running().filter(r => r.kind === 'share')
+  const { id } = saveKeys(all), shares = running().filter(r => r.kind !== 'server')
   const late = []
   for (const s of shares) {
     const end = Date.now() + 10000
     let ok
-    while (!(ok = tail(s.log, 200).includes(`using key list ${id}`)) && Date.now() < end) await sleep(200)
+    while (!(ok = hasKeys(s, id) || !running().some(r => r.pid === s.pid)) && Date.now() < end) await sleep(200)
     if (!ok) late.push(s)
   }
   if (on) console.log(`Keys work on all your computers, so --${on} is not needed here.`)
   if (!late.length) return console.log(cmd === 'add' ? `It works for every model you share, from any of your computers${shares.length ? ', starting now' : ''}.` : `Removed ${name}. That key no longer works anywhere.`)
+  const far = late.find(s => s.kind === 'away')
+  if (far) fail(`${cmd === 'add' ? 'The key is saved, but' : `${name} is off the list, but THE KEY STILL WORKS on ${far.computer}:`} ${far.computer} cannot be reached right now. The change is sent as soon as this computer can reach it${far.until ? `. Sharing there ends at ${when(far.until)} in any case` : ''}.`)
   const where = late.map(s => `${s.model} on ${s.computer}`).join(', ')
   fail(cmd === 'add' ? `The key is saved, but ${where} did not confirm it. Stop and share it again to use the key there.`
     : `${name} is off the list, but ${where} did not confirm it, so THE KEY MAY STILL WORK THERE. Run "llm-fleet stop" to be sure.`)
@@ -434,16 +515,17 @@ async function menu(cfg) {
 
 export async function main(args) {
   const cmd = args[0], cfg = load()
-  if (!cmd) return menu(cfg)
+  if (!cmd) { await revive(); return menu(cfg) }
   if (['help', '--help', '-h'].includes(cmd)) return console.log(HELP)
   if (['version', '--version', '-v'].includes(cmd)) return console.log(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version)
+  await revive()
   const { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow'])
   const on = pickComputer(cfg, flags)
   const only = (...ok) => { for (const f of Object.keys(flags)) if (!ok.includes(f)) fail(`Unknown option --${f} for "${cmd}".`) }
   const need = () => { if (words.length !== 1) fail(`Say which model: ${Object.keys(cfg.models).join(', ') || 'none set up yet'}.`); return words[0] }
   if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: llm-fleet code --${on}`)
   switch (cmd) {
-    case 'start': if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
+    case 'start': if (flags.for) fail('--for goes with "share".'); if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
     case 'share': return share(cfg, need(), flags, rest, on)
     case 'stop': only(); return stop(cfg, words[0], on)
     case 'status': only(); return status(cfg)

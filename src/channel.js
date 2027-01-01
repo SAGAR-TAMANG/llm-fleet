@@ -60,6 +60,8 @@ export function windowsScript({ command, port, cwd, env = {}, background, stop }
 }
 
 const isWin = c => c.os === 'windows'
+/** The same wrapped command, for a program on that computer to start. */
+export const wrapped = (computer, spec) => isWin(computer) ? powershell(windowsScript(spec)) : ['bash', '-c', unixScript(spec)]
 /** Starts a server command on a computer. Its output goes to `log` (a file descriptor). */
 export function openServer(computer, spec, localPort, log) {
   const stdio = ['pipe', log, log]
@@ -70,8 +72,8 @@ export function openServer(computer, spec, localPort, log) {
 
 const shellWord = (c, s) => isWin(c) ? (/\s/.test(s) ? `"${s}"` : s) : sq(s)
 /** A plain program with arguments, for the key checker. */
-export function argv(computer, words) {
-  return computer.ssh ? ['ssh', [...SSH, '--', computer.ssh, words.map(w => shellWord(computer, w)).join(' ')]] : [words[0], words.slice(1)]
+export function argv(computer, words, extra = []) {
+  return computer.ssh ? ['ssh', [...SSH, ...extra, '--', computer.ssh, words.map(w => shellWord(computer, w)).join(' ')]] : [words[0], words.slice(1)]
 }
 /** Runs a short script and returns what it printed. */
 export function run(computer, { unix, windows }) {

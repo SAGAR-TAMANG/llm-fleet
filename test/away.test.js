@@ -1,0 +1,84 @@
+// share --for: another computer runs everything by itself. "ssh", "scp" and "tailscale" are stand-ins, so the other
+// computer is this one, and a file called "offline" cuts the connection.
+import { describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { execFile, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
+const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
+const wait = async (f, ms = 20000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)) } return false }
+async function setup(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-away-')), far = path.join(home, 'far'), fake = path.join(home, 'bin'), offline = path.join(home, 'offline')
+  const [port, sharePort] = [await freePort(), await freePort()]
+  fs.mkdirSync(fake)
+  const tool = (n, text) => fs.writeFileSync(path.join(fake, n), `#!/bin/bash\n${text}\n`, { mode: 0o755 })
+  tool('ssh', `[ -e '${offline}' ] && exit 255\nwhile [ "$1" != -- ]; do shift; done; shift 2\necho $$ >> '${home}/ssh.pids'\nexec bash -c "$*"`)
+  tool('scp', `[ -e '${offline}' ] && exit 255\ncp "\${@: -2:1}" "$(echo "\${@: -1}" | sed 's/^[^:]*://')"`)
+  tool('tailscale', `if [ "$1" = status ]; then echo '{"Self":{"DNSName":"far.test."}}'; exit; fi\necho 'Available on the internet:'; exec sleep 6${port}`)
+  const env = { ...process.env, LLM_FLEET_HOME: path.join(home, 'near'), PATH: `${fake}:${process.env.PATH}` }
+  const cli = (...a) => new Promise(ok => { const p = execFile(process.execPath, [bin, ...a], { env, timeout: 90000 }, (e, out, err) => ok({ code: p.exitCode, out: out + err })); p.stdin.end() })
+  fs.mkdirSync(env.LLM_FLEET_HOME)
+  const entry = mode => ({ on: { far: { port, command: `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} big ${mode}` } } })
+  fs.writeFileSync(path.join(env.LLM_FLEET_HOME, 'config.json'), JSON.stringify({ computers: { far: { ssh: 'x', os: 'linux', dir: far, sharePort } }, models: { big: entry('slow'), bad: entry('crash') } }))
+  const ask = (p, k) => fetch(`http://127.0.0.1:${p}/v1/models`, { headers: k ? { authorization: `Bearer ${k}` } : {} }).then(r => r.status, () => 0)
+  const state = () => JSON.parse(fs.readFileSync(path.join(far, 'host.json'), 'utf8'))
+  const near = () => JSON.parse(fs.readFileSync(path.join(env.LLM_FLEET_HOME, 'run', 'far__away.json'), 'utf8'))
+  // what closing the lid does: nothing of this computer's side is left
+  const cut = () => { fs.writeFileSync(offline, ''); for (const p of fs.readFileSync(path.join(home, 'ssh.pids'), 'utf8').trim().split('\n')) try { process.kill(Number(p), 'SIGKILL') } catch {} }
+  const key = async n => (await cli('key', 'add', n)).out.match(/sk-local-\S+/)?.[0]
+  t.after(async () => { fs.rmSync(offline, { force: true }); await cli('stop'); await wait(async () => await ask(port) === 0); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  return { port, cli, key, cut, offline, far, state, near, model: () => ask(port), shared: k => ask(sharePort, k) }
+}
+
+describe('share --for', { concurrency: true }, () => {
+test('goes on without this computer, and catches up on keys and stop', async t => {
+  const { cli, key, cut, offline, far, state, near, model, shared } = await setup(t)
+  assert.match((await cli('share', 'big', '--for', '1h')).out, /Nobody has a key yet/)
+  const anna = await key('anna'), ben = await key('ben')
+  let r = await cli('share', 'big', '--for', '1h'); assert.equal(r.code, 0, r.out); assert.match(r.out, /https:\/\/far\.test\/v1[^]*close this computer/)
+  assert.equal(await shared(anna), 200); assert.equal(await shared('sk-wrong'), 401)
+  assert.match((await cli('status')).out, /big on far: shared by itself until/)
+  assert.match((await cli('share', 'big')).out, /runs it by itself/); assert.match((await cli('start', 'big')).out, /already running/)
+  r = await cli('key', 'remove', 'ben'); assert.equal(r.code, 0, r.out); assert.equal(await shared(ben), 401)
+
+  cut(); process.kill(near().pid, 'SIGKILL')
+  await new Promise(ok => setTimeout(ok, 3000)); assert.equal(await shared(anna), 200, 'still online without this computer')
+  r = await cli('key', 'remove', 'anna'); assert.equal(r.code, 1); assert.match(r.out, /KEY STILL WORKS on far/); assert.equal(await shared(anna), 200)
+  r = await cli('status'); assert.match(r.out, /cannot be reached/); assert.match(r.out, /NOT reached far/)
+  fs.rmSync(offline); assert.ok(await wait(async () => await shared(anna) === 401), 'the removal arrives when it can be reached again')
+  assert.doesNotMatch((await cli('status')).out, /NOT reached/)
+
+  cut(); assert.ok(await wait(() => !near().connected))
+  r = await cli('stop'); assert.equal(r.code, 1); assert.match(r.out, /STILL ONLINE/); assert.equal(await model(), 200)
+  fs.rmSync(offline); assert.ok(await wait(async () => await model() === 0 && await shared(anna) === 0), 'the stop arrives too')
+  assert.ok(await wait(() => state().phase === 'ended')); assert.equal(state().reason, 'stopped'); assert.ok(!fs.existsSync(path.join(far, 'host-keys.json')))
+  assert.ok(await wait(async () => /Nothing is running/.test((await cli('status')).out)))
+})
+test('ends by itself when the time is up, even if this computer never comes back', async t => {
+  const { cli, key, cut, state, model, shared } = await setup(t), k = await key('anna')
+  let r = await cli('share', 'big', '--for', '6s'); assert.equal(r.code, 0, r.out); cut()
+  assert.equal(await shared(k), 200); assert.ok(await wait(async () => await model() === 0 && await shared(k) === 0))
+  assert.ok(await wait(() => state().phase === 'ended')); assert.equal(state().reason, 'time'); assert.equal(state().still, false)
+})
+test('the model ends if the program running it there is killed', async t => {
+  const { port, cli, key, far, model } = await setup(t); await key('anna')
+  let r = await cli('share', 'big', '--for', '1h'); assert.equal(r.code, 0, r.out)
+  const p = spawnSync('pgrep', ['-f', `${far}/gateway.py host`], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
+  assert.equal(p.length, 1, 'found it'); process.kill(Number(p[0]), 'SIGKILL'); assert.ok(await wait(async () => await model() === 0))
+  assert.ok(await wait(() => spawnSync('pgrep', ['-f', `sleep 6${port}`]).status === 1), 'the address goes too')
+  r = await cli('stop'); assert.equal(r.code, 0, r.out); assert.match((await cli('status')).out, /Nothing is running/)
+})
+test('clear errors, and nothing is left after a failed start', async t => {
+  const { cli, key, model, state } = await setup(t); await key('anna')
+  assert.match((await cli('share', 'big', '--for', 'ever')).out, /30m, 8h or 2d/); assert.match((await cli('share', 'big', '--for', '30d')).out, /at most 7d/); assert.match((await cli('start', 'big', '--for', '1h')).out, /goes with "share"/)
+  let r = await cli('share', 'bad', '--for', '1h'); assert.equal(r.code, 1); assert.match(r.out, /cannot load model/)
+  assert.equal(await model(), 0); assert.equal(state().phase, 'ended'); assert.match((await cli('status')).out, /Nothing is running/)
+  r = await cli('share', 'big', '--for', '1h'); assert.equal(r.code, 0, r.out)
+  r = await cli('stop'); assert.equal(r.code, 0, r.out); assert.match(r.out, /Stopped/); assert.equal(await model(), 0)
+})
+})
