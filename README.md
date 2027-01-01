@@ -1,59 +1,49 @@
-<p align="center">
-  <a href="https://sagar-tamang.github.io/llm-fleet/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/img/banner-dark.png">
-      <img src="docs/img/banner.png" width="820" alt="llm-fleet: a laptop, a desktop running a model and a friend's device drawn as ships, under signal flags spelling FLEET">
-    </picture>
-  </a>
-</p>
+# llm-fleet
 
-<h3 align="center">One command to start, share and use local LLMs on any of your computers</h3>
+**Your graphics card is in the other room.** llm-fleet starts a local language model on that computer, lets you use it from this one, and lets friends in with a key.
 
-<p align="center">
-  <a href="https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml"><img src="https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f4c9c" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/node-20%2B-0f4c9c" alt="Node 20 or newer">
-  <img src="https://img.shields.io/badge/dependencies-0-0f4c9c" alt="No dependencies">
-</p>
+<a href="https://sagar-tamang.github.io/llm-fleet/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/film-dark.webp">
+    <img src="docs/img/film-light.webp" alt="Line drawing of a cut-open home. A command typed on a laptop travels along a red line to a desktop in the next room, where a model starts. It answers on the laptop, then on a friend's phone outside the door. When the laptop closes, everything stops.">
+  </picture>
+</a>
 
-<p align="center">
-  <a href="https://sagar-tamang.github.io/llm-fleet/"><b>Website</b></a> ·
-  <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="#share-a-model"><b>Sharing</b></a> ·
-  <a href="CONFIGURATION.md"><b>Settings</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a>
-</p>
+[Website](https://sagar-tamang.github.io/llm-fleet/) · [Install](#install) · [Commands](#commands) · [Settings](CONFIGURATION.md) · [Contributing](CONTRIBUTING.md) · [![Tests](https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml/badge.svg)](https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml)
 
-Your best graphics card is in the desktop, and you work on the laptop. `llm-fleet` starts the model over there, makes it answer on your laptop as if it ran there, and can lend it to friends who have a key.
+## One session, start to finish
 
-<p align="center"><img src="docs/img/demo.svg" width="760" alt="Terminal: llm-fleet start, share, status and stop for a model on a desktop computer"></p>
+```console
+$ llm-fleet start qwen4 --desktop
+qwen4 is running on desktop with 204,800 tokens of context.
 
-## Highlights
+$ llm-fleet code
+Claude Code with qwen4 at http://127.0.0.1:8080 (204,800 tokens of context)
 
-- **Any computer you can reach with `ssh`.** Windows, macOS or Linux can run the model. You type on a Mac or Linux.
-- **Any engine.** llama.cpp works out of the box. Anything else with an OpenAI-style API can be added with its start command.
-- **Claude Code in one step.** `llm-fleet code` opens it with the running model and the right context size. Your normal login is not touched.
-- **Sharing with a key per person.** A public HTTPS address through Tailscale Funnel, with no router changes.
-- **Cleans up after itself.** If your laptop crashes, sleeps or loses its connection, the other computer stops the model and takes the address down.
-- **Small.** No dependencies.
+$ llm-fleet key add anna
+Key for anna (shown only once, save it now):
+sk-local-…
 
-It does not include an engine or download models.
+$ llm-fleet share qwen4 --desktop
+Online for anyone with a key: https://desktop.your-network.ts.net/v1
 
-## Quick start
+$ llm-fleet stop
+Stopped.
+```
 
-You need Node 20 or newer, an engine such as [llama.cpp](https://github.com/ggml-org/llama.cpp), and a model file.
+It replaces a folder of start scripts and the terminal windows you must not close. It does not replace your engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) works out of the box, and anything else with an OpenAI-style API can be added with its own start command.
+
+## Install
+
+You need Node 20 or newer on a Mac or Linux computer, an engine, and a model file.
 
 ```bash
 npm install -g github:SAGAR-TAMANG/llm-fleet
-
-llm-fleet model add mymodel --path ~/models/model.gguf --context 32768
+llm-fleet model add mymodel --path ~/models/model.gguf
 llm-fleet start mymodel
-llm-fleet code
 ```
 
-### Add another computer
-
-`ssh HOST` must already work without typing a password.
+**Add another computer.** `ssh HOST` must already work without a password prompt. It can run Windows, macOS or Linux.
 
 ```bash
 llm-fleet computer add desktop --ssh HOST
@@ -61,15 +51,56 @@ llm-fleet model add big --desktop --path 'D:\models\big.gguf' --bin 'D:\llama.cp
 llm-fleet start big --desktop
 ```
 
-`--desktop` is short for `--on desktop` and works with the name of any computer you add. Without it, the default computer is used, which you can change with `llm-fleet computer default NAME`.
+The name is yours to choose, and it becomes the flag: call it `gaming-pc` and you type `--gaming-pc`.
 
-### Use another engine
-
-Give the whole command. `{port}` is filled in:
+**Use another engine.** Give the whole command. `{port}` is filled in.
 
 ```bash
 llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 ```
+
+## Share a model
+
+The computer with the model needs [Tailscale](https://tailscale.com/kb/1223/funnel) and Python 3. You open no port on your router, and your friend installs nothing.
+
+```bash
+llm-fleet key add anna            # shown once; give it to Anna
+llm-fleet share big --desktop     # add --private for only your own Tailscale devices
+```
+
+Any app that accepts an OpenAI-style address can use it:
+
+| Setting | Value |
+|---|---|
+| Address | what `share` prints, ending in `/v1` |
+| Key | the one you made |
+| Model | `llm-fleet`, which always means the model you are sharing |
+
+Someone who also has llm-fleet can use it in Claude Code:
+
+```bash
+llm-fleet computer add friend --url https://your-address.ts.net
+llm-fleet code --friend
+```
+
+**What protects it.** A [key checker](gateway/gateway.py), one Python file with no dependencies, lets through only requests to the model, and only with a key. Each person has their own key, and removing it works at once. Only hashes of keys are stored. The log holds names, times and results, never prompts. One request runs at a time, with at most 8 open in total and 3 per key.
+
+> [!IMPORTANT]
+> The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.
+
+## What happens when you close the laptop
+
+A model left running in another room is easy to forget, and one left public is worse. So your computer sends the other one a signal every five seconds, and the other one stops the model when the signal ends.
+
+| Event | Result | Time |
+|---|---|---|
+| Start Qwen4 35B on the desktop | Ready to answer | 34 s |
+| Connection cut | Model stopped, port free | under 8 s |
+| Laptop silent | Model stopped, port free | under 110 s |
+| Key added while sharing | Accepted | 0.6 s |
+| Key removed while sharing | Refused | 0.4 s |
+
+Measured from a Mac, with the model on a Windows 11 desktop on the same network. This also means the computer you start from has to stay awake.
 
 ## Commands
 
@@ -84,52 +115,16 @@ llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
 | `llm-fleet doctor` | Check every computer |
 
-## Share a model
+Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`.
 
-The computer that runs the model needs [Tailscale](https://tailscale.com/kb/1223/funnel) and Python 3.
+## Limits
 
-```bash
-llm-fleet key add anna                # shown once; give it to Anna
-llm-fleet share big --desktop         # add --private for only your own Tailscale devices
-```
+Version 0.1, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. You cannot type the commands on Windows yet.
 
-A key works for every model you share, from any of your computers. Apps need the address it prints, ending in `/v1`, the key, and the model name `llm-fleet`. That name always means the model you are sharing, so nothing has to change in the app when you share another one from the same computer. The model's real name works too. Someone who also has `llm-fleet` can use it with Claude Code:
-
-```bash
-llm-fleet computer add friend --url https://your-address.ts.net
-llm-fleet code --friend
-```
-
-```mermaid
-flowchart LR
-  A[Friend's app<br>with a key] -- HTTPS --> B[Tailscale Funnel]
-  B -- still encrypted --> C
-  subgraph Your computer
-    C[Key checker] --> D[Model<br>127.0.0.1 only]
-  end
-```
-
-**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. The key list stays on the computer you type on, as hashes only, and is sent to whichever computer is sharing. Removing a key works at once, and the command tells you if a computer did not confirm it. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
-
-> [!IMPORTANT]
-> The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.
-
-## How it stops things
-
-While a model runs on another computer, yours sends it a signal every few seconds. If the signals end, the other computer stops the model by itself. So the computer you start from has to stay awake.
-
-`llm-fleet stop` checks that the port is really free again, and tells you if it is not.
-
-## Status
-
-Version 0.1, used from a Mac with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. Windows works as the computer that runs the model, not as the one you type on.
-
-**Looking for something else?** [llama-swap](https://github.com/mostlygeek/llama-swap) switches models automatically when an app asks for one by name. [LM Link](https://lmstudio.ai/link) connects your own devices if you use LM Studio.
-
-## Contributing
+If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 
 Reports from other setups help most. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Made by [Sagar Tamang](https://sagartamang.com/). The website uses the [Barlow](https://github.com/jpt/barlow) typeface, under the SIL Open Font License.
+[MIT](LICENSE), by [Sagar Tamang](https://sagartamang.com/). The website and film are set in [STIX Two](https://github.com/stipub/stixfonts) and [Commit Mono](https://github.com/eigilnikolajsen/commit-mono), both under the SIL Open Font License.

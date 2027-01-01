@@ -24,6 +24,7 @@ node bin/llm-fleet.js help
 | `src/channel.js` | Starts and stops commands here, or over SSH on macOS, Linux and Windows |
 | `src/config.js` | Settings, keys and the list of running servers |
 | `gateway/gateway.py` | Key checker for sharing |
-| `docs/` | The website |
+| `docs/` | The website. `figure.js` draws the home in Figure 1 |
+| `film/` | Turns that drawing into the film in the README |
 
 **Security problems.** Please do not open a public issue with details. Contact me through [sagartamang.com](https://sagartamang.com/) first.

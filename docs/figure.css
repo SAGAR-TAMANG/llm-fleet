@@ -1,0 +1,21 @@
+/* ink for figure.js */
+.fig{--hair:1.15px}
+.fig *{vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.fig .f{fill:var(--paper);stroke:var(--ink);stroke-width:var(--hair)}
+.fig .s{fill:var(--shade);stroke:var(--ink);stroke-width:var(--hair)}
+.fig .k{fill:var(--ink);stroke:var(--ink);stroke-width:var(--hair)}
+.fig .k0{fill:var(--ink)}
+.fig .l{fill:none;stroke:var(--ink);stroke-width:var(--hair)}
+.fig .h,.fig .th{fill:none;stroke:var(--ink);stroke-width:calc(var(--hair)*.6)}
+.fig .b{fill:none;stroke:var(--rule);stroke-width:calc(var(--hair)*.6)}
+.fig .rug{fill:var(--shade);stroke:var(--ink);stroke-width:calc(var(--hair)*.6)}
+.fig .scr{fill:var(--paper);stroke:var(--ink);stroke-width:calc(var(--hair)*1.3)}
+.fig .bar{fill:var(--ink)}
+.fig .sig{fill:none;stroke:var(--signal);stroke-width:calc(var(--hair)*2)}
+.fig .sigdot,.fig .sigfill{fill:var(--signal)}
+.fig .tok{fill:var(--paper);stroke:var(--signal);stroke-width:calc(var(--hair)*1.4)}
+.fig .m{font-family:"Commit Mono",ui-monospace,monospace;fill:var(--ink);white-space:pre}
+.fig .sigt{fill:var(--signal)}
+.fig text{letter-spacing:0}
+.fig .lab{font-family:"STIX Two Text",Georgia,serif;font-style:italic;fill:var(--ink)}
+.fig .lead{fill:none;stroke:var(--ink);stroke-width:calc(var(--hair)*.6)}
