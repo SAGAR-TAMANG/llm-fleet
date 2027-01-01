@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const base = process.env.LOCAL_LLM_HOME
-export const CONFIG_DIR = base || path.join(os.homedir(), '.config', 'local-llm')
-export const DATA_DIR = base || path.join(os.homedir(), '.local', 'share', 'local-llm')
+const base = process.env.LLM_FLEET_HOME
+export const CONFIG_DIR = base || path.join(os.homedir(), '.config', 'llm-fleet')
+export const DATA_DIR = base || path.join(os.homedir(), '.local', 'share', 'llm-fleet')
 export const CONFIG = path.join(CONFIG_DIR, 'config.json')
 const SECRETS = path.join(CONFIG_DIR, 'secrets.json')
 export const RUN_DIR = path.join(DATA_DIR, 'run')

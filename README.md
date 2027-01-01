@@ -24,15 +24,15 @@
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
-Your best graphics card is in the desktop, and you work on the laptop. `local-llm` starts the model over there, makes it answer on your laptop as if it ran there, and can lend it to friends who have a key.
+Your best graphics card is in the desktop, and you work on the laptop. `llm-fleet` starts the model over there, makes it answer on your laptop as if it ran there, and can lend it to friends who have a key.
 
-<p align="center"><img src="docs/img/demo.svg" width="760" alt="Terminal: local-llm start, share, status and stop for a model on a desktop computer"></p>
+<p align="center"><img src="docs/img/demo.svg" width="760" alt="Terminal: llm-fleet start, share, status and stop for a model on a desktop computer"></p>
 
 ## Highlights
 
 - **Any computer you can reach with `ssh`.** Windows, macOS or Linux can run the model. You type on a Mac or Linux.
 - **Any engine.** llama.cpp works out of the box. Anything else with an OpenAI-style API can be added with its start command.
-- **Claude Code in one step.** `local-llm code` opens it with the running model and the right context size. Your normal login is not touched.
+- **Claude Code in one step.** `llm-fleet code` opens it with the running model and the right context size. Your normal login is not touched.
 - **Sharing with a key per person.** A public HTTPS address through Tailscale Funnel, with no router changes.
 - **Cleans up after itself.** If your laptop crashes, sleeps or loses its connection, the other computer stops the model and takes the address down.
 - **Small.** No dependencies.
@@ -46,9 +46,9 @@ You need Node 20 or newer, an engine such as [llama.cpp](https://github.com/ggml
 ```bash
 npm install -g github:SAGAR-TAMANG/llm-fleet
 
-local-llm model add mymodel --path ~/models/model.gguf --context 32768
-local-llm start mymodel
-local-llm code
+llm-fleet model add mymodel --path ~/models/model.gguf --context 32768
+llm-fleet start mymodel
+llm-fleet code
 ```
 
 ### Add another computer
@@ -56,48 +56,48 @@ local-llm code
 `ssh HOST` must already work without typing a password.
 
 ```bash
-local-llm computer add desktop --ssh HOST
-local-llm model add big --desktop --path 'D:\models\big.gguf' --bin 'D:\llama.cpp\llama-server.exe'
-local-llm start big --desktop
+llm-fleet computer add desktop --ssh HOST
+llm-fleet model add big --desktop --path 'D:\models\big.gguf' --bin 'D:\llama.cpp\llama-server.exe'
+llm-fleet start big --desktop
 ```
 
-`--desktop` is short for `--on desktop` and works with the name of any computer you add. Without it, the default computer is used, which you can change with `local-llm computer default NAME`.
+`--desktop` is short for `--on desktop` and works with the name of any computer you add. Without it, the default computer is used, which you can change with `llm-fleet computer default NAME`.
 
 ### Use another engine
 
 Give the whole command. `{port}` is filled in:
 
 ```bash
-local-llm model add other --port 8090 --command "my-engine serve --port {port}"
+llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `local-llm` | Menu |
-| `local-llm start MODEL` | Start a model in the background |
-| `local-llm code [MODEL]` | Claude Code with the running model |
-| `local-llm share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
-| `local-llm key add NAME`, `remove`, `list` | One key per person |
-| `local-llm status`, `logs MODEL`, `stop` | See what is running, and stop it |
-| `local-llm computer`, `local-llm model` | Add, list and remove |
-| `local-llm doctor` | Check every computer |
+| `llm-fleet` | Menu |
+| `llm-fleet start MODEL` | Start a model in the background |
+| `llm-fleet code [MODEL]` | Claude Code with the running model |
+| `llm-fleet share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
+| `llm-fleet key add NAME`, `remove`, `list` | One key per person |
+| `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
+| `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
+| `llm-fleet doctor` | Check every computer |
 
 ## Share a model
 
 The computer that runs the model needs [Tailscale](https://tailscale.com/kb/1223/funnel) and Python 3.
 
 ```bash
-local-llm key add anna --desktop      # shown once; give it to Anna
-local-llm share big --desktop         # add --private for only your own Tailscale devices
+llm-fleet key add anna --desktop      # shown once; give it to Anna
+llm-fleet share big --desktop         # add --private for only your own Tailscale devices
 ```
 
-Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `local-llm` can use it with Claude Code:
+Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `llm-fleet` can use it with Claude Code:
 
 ```bash
-local-llm computer add friend --url https://your-address.ts.net
-local-llm code --friend
+llm-fleet computer add friend --url https://your-address.ts.net
+llm-fleet code --friend
 ```
 
 ```mermaid
@@ -118,7 +118,7 @@ flowchart LR
 
 While a model runs on another computer, yours sends it a signal every few seconds. If the signals end, the other computer stops the model by itself. So the computer you start from has to stay awake.
 
-`local-llm stop` checks that the port is really free again, and tells you if it is not.
+`llm-fleet stop` checks that the port is really free again, and tells you if it is not.
 
 ## Status
 

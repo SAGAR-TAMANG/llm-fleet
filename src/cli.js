@@ -13,25 +13,25 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const GATEWAY = path.join(HERE, '..', 'gateway', 'gateway.py')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-const HELP = `local-llm: run, share and use local models on any of your computers
+const HELP = `llm-fleet: run, share and use local models on any of your computers
 
-  local-llm                         menu
-  local-llm status                  what is running, and where
-  local-llm start MODEL             start a model in the background
-  local-llm share MODEL             also give it a public address (Tailscale Funnel); callers need a key
-  local-llm share MODEL --private   the same, only for your own Tailscale devices
-  local-llm stop [MODEL]            stop it (or everything)
-  local-llm code [MODEL] [-- ...]   Claude Code using the running model
-  local-llm logs MODEL [--follow]
+  llm-fleet                         menu
+  llm-fleet status                  what is running, and where
+  llm-fleet start MODEL             start a model in the background
+  llm-fleet share MODEL             also give it a public address (Tailscale Funnel); callers need a key
+  llm-fleet share MODEL --private   the same, only for your own Tailscale devices
+  llm-fleet stop [MODEL]            stop it (or everything)
+  llm-fleet code [MODEL] [-- ...]   Claude Code using the running model
+  llm-fleet logs MODEL [--follow]
 
-  local-llm key add|remove NAME, key list
-  local-llm computer add NAME --ssh HOST       a computer you can reach with "ssh HOST"
-  local-llm computer add NAME --url ADDRESS    someone's shared address (asks for the key)
-  local-llm computer list | remove NAME | default NAME
-  local-llm model add NAME --path FILE [--context 32768] [--port 8080] [--bin llama-server]
-  local-llm model add NAME --command "..." [--port 8080]      any other engine; {port} is filled in
-  local-llm model list | remove NAME
-  local-llm doctor                  check every computer
+  llm-fleet key add|remove NAME, key list
+  llm-fleet computer add NAME --ssh HOST       a computer you can reach with "ssh HOST"
+  llm-fleet computer add NAME --url ADDRESS    someone's shared address (asks for the key)
+  llm-fleet computer list | remove NAME | default NAME
+  llm-fleet model add NAME --path FILE [--context 32768] [--port 8080] [--bin llama-server]
+  llm-fleet model add NAME --command "..." [--port 8080]      any other engine; {port} is filled in
+  llm-fleet model list | remove NAME
+  llm-fleet doctor                  check every computer
 
 Choosing a computer: --on NAME, or just --NAME. Without it, your default computer is used.
 start and share also take: --replace (stop what is running there first), --alongside, the model's own
@@ -67,7 +67,7 @@ function pickComputer(cfg, flags) {
 /** Finds a model's entry. Without a chosen computer: the default one, else the only one that has the model. */
 export function resolve(cfg, model, on) {
   const m = cfg.models[model]
-  if (!m) fail(`There is no model called "${model}". You have: ${Object.keys(cfg.models).join(', ') || 'none yet (see "local-llm model add")'}.`)
+  if (!m) fail(`There is no model called "${model}". You have: ${Object.keys(cfg.models).join(', ') || 'none yet (see "llm-fleet model add")'}.`)
   const places = Object.keys(m.on || {})
   const computer = on ?? (places.includes(cfg.default) ? cfg.default : places.length === 1 ? places[0] : undefined)
   if (!computer) fail(`${model} is set up on: ${places.join(', ')}. Choose one with --on NAME.`)
@@ -202,7 +202,7 @@ async function stopServer(r) {
 }
 
 // ---- sharing ----
-function shareDir(c) { return c.dir || (c.ssh ? '.local-llm' : path.join(DATA_DIR, 'share')) }
+function shareDir(c) { return c.dir || (c.ssh ? '.llm-fleet' : path.join(DATA_DIR, 'share')) }
 const inDir = (c, f) => shareDir(c) + (c.os === 'windows' && shareDir(c).includes('\\') ? '\\' : '/') + f
 /** Words that run the key checker on a computer, after making sure it has the current version. */
 function gateway(name, c) {
@@ -230,7 +230,7 @@ async function share(cfg, model, flags, rest, on) {
   const words = gateway(computer, c)
   const keys = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
   if (keys.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(keys.stderr || keys.stdout || '').trim()}`)
-  if (/No keys yet/.test(keys.stdout)) fail(`Nobody has a key yet, so nobody could use it. Make one first: local-llm key add NAME${computer === cfg.default ? '' : ` --on ${computer}`}`)
+  if (/No keys yet/.test(keys.stdout)) fail(`Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME${computer === cfg.default ? '' : ` --on ${computer}`}`)
   const server = await start(cfg, model, flags, rest, on)
   for (const r of running()) if (r.kind === 'share' && r.computer === computer) await end(r)
   const log = logFile(computer, 'share')
@@ -247,7 +247,7 @@ async function share(cfg, model, flags, rest, on) {
   if (!r) fail(`It went offline again. Log: ${log}`)
   const { file, ...state } = r
   write(file, { ...state, url })
-  console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}: ${url}/v1   (model name: ${(await info(localUrl(server))).id})\nTake it offline with: local-llm stop`)
+  console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}: ${url}/v1   (model name: ${(await info(localUrl(server))).id})\nTake it offline with: llm-fleet stop`)
 }
 
 // ---- commands ----
@@ -259,7 +259,7 @@ async function status(cfg) {
     const up = await info(localUrl(r)).catch(() => null), min = Math.round((Date.now() - r.started) / 60000)
     console.log(`${r.model} on ${r.computer}: ${up ? `running, ${min} min${up.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}` : 'starting or not answering'}\n  this computer: ${localUrl(r)}/v1\n  ${s ? `${s.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${s.url || ''}/v1` : 'not shared'}`)
   }
-  for (const s of all) if (s.kind === 'share' && !servers.some(r => r.computer === s.computer && r.model === s.model)) console.log(`${s.computer}: still shared at ${s.url}, but its model has stopped. Run: local-llm stop`)
+  for (const s of all) if (s.kind === 'share' && !servers.some(r => r.computer === s.computer && r.model === s.model)) console.log(`${s.computer}: still shared at ${s.url}, but its model has stopped. Run: llm-fleet stop`)
   const remote = Object.entries(cfg.computers).filter(([, c]) => c.url), sec = secrets()
   for (const [n, c] of remote) console.log(`${n}: ${await info(c.url, sec[n]).then(i => `answering with ${i.id}`, e => e.status === 401 ? 'key refused' : 'not reachable')} (${c.url})`)
 }
@@ -281,7 +281,7 @@ async function code(cfg, words, rest, on) {
   if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
   else {
     const all = running().filter(r => r.kind === 'server' && (!model || r.model === model) && (!on || r.computer === on))
-    if (!all.length) fail(`${model || 'No model'} is ${model ? 'not ' : ''}running. Start one with: local-llm start MODEL`)
+    if (!all.length) fail(`${model || 'No model'} is ${model ? 'not ' : ''}running. Start one with: llm-fleet start MODEL`)
     if (all.length > 1) fail(`Several are running (${all.map(r => `${r.model} on ${r.computer}`).join(', ')}). Say which one.`)
     url = localUrl(all[0])
   }
@@ -314,14 +314,14 @@ async function computer(cfg, [cmd, name], flags) {
       cfg.computers[name] = { url }; save(cfg)
       if (key) saveSecrets({ ...secrets(), [name]: key })
       const r = await info(url, key, 15000).then(i => `It answers with ${i.id}.`, e => e.status === 401 ? 'But the key was refused.' : 'It is not answering right now.')
-      return console.log(`Added ${name}. ${r}\nUse it with: local-llm code --${name}`)
+      return console.log(`Added ${name}. ${r}\nUse it with: llm-fleet code --${name}`)
     }
-    if (!flags.ssh || flags.ssh.startsWith('-') || /\s/.test(flags.ssh)) fail('Use: local-llm computer add NAME --ssh HOST   (or --url ADDRESS)')
+    if (!flags.ssh || flags.ssh.startsWith('-') || /\s/.test(flags.ssh)) fail('Use: llm-fleet computer add NAME --ssh HOST   (or --url ADDRESS)')
     const c = { ssh: flags.ssh, os: detectOs(flags.ssh) }
     if (flags.python) c.python = flags.python
     if (flags.dir) c.dir = flags.dir
     cfg.computers[name] = c; save(cfg)
-    return console.log(`Added ${name} (${c.os}). Next, tell it about a model: local-llm model add NAME --path FILE --${name}`)
+    return console.log(`Added ${name} (${c.os}). Next, tell it about a model: llm-fleet model add NAME --path FILE --${name}`)
   }
   if (cmd === 'list' || !cmd) {
     for (const [n, c] of Object.entries(cfg.computers)) console.log(`${n}${n === cfg.default ? ' (default)' : ''}: ${c.url || (c.ssh ? `${c.os}, ssh ${c.ssh}` : 'this computer')}`)
@@ -338,7 +338,7 @@ async function computer(cfg, [cmd, name], flags) {
     save(cfg); const s = secrets(); delete s[name]; saveSecrets(s)
     return console.log(`Removed ${name} from the settings. Nothing on that computer was changed.`)
   }
-  fail('Use: local-llm computer add, list, remove or default')
+  fail('Use: llm-fleet computer add, list, remove or default')
 }
 function model(cfg, [cmd, name], flags, on) {
   if (cmd === 'list' || !cmd) {
@@ -346,7 +346,7 @@ function model(cfg, [cmd, name], flags, on) {
       const s = Object.entries(e.settings || {}).map(([k, v]) => `--${k} ${v.values ? (Array.isArray(v.values) ? v.values : Object.keys(v.values)).join('|') : 'VALUE'} (${v.default})`).join('  ')
       console.log(`${n} on ${c}, port ${e.port}${s ? `\n    ${s}` : ''}`)
     }
-    if (!Object.keys(cfg.models).length) console.log('No models yet. See: local-llm help')
+    if (!Object.keys(cfg.models).length) console.log('No models yet. See: llm-fleet help')
     return
   }
   if (cmd === 'remove') {
@@ -355,7 +355,7 @@ function model(cfg, [cmd, name], flags, on) {
     if (!on || !Object.keys(cfg.models[name].on).length) delete cfg.models[name]
     save(cfg); return console.log(`Removed ${name}${on ? ` on ${on}` : ''} from the settings. The model file was not deleted.`)
   }
-  if (cmd !== 'add') fail('Use: local-llm model add, list or remove')
+  if (cmd !== 'add') fail('Use: llm-fleet model add, list or remove')
   const where = on ?? cfg.default, c = cfg.computers[where]
   if (c.url) fail(`${where} is someone's shared address, so models cannot be added there.`)
   newName('model', name, cfg.models[name]?.on?.[where] ? cfg.models : {})
@@ -364,7 +364,7 @@ function model(cfg, [cmd, name], flags, on) {
   let e
   if (flags.command) e = { command: flags.command, port }
   else {
-    if (!flags.path) fail('Use: local-llm model add NAME --path FILE   (a .gguf for llama.cpp), or --command "..." for any other engine')
+    if (!flags.path) fail('Use: llm-fleet model add NAME --path FILE   (a .gguf for llama.cpp), or --command "..." for any other engine')
     const bin = flags.bin || 'llama-server'
     if (/["$`\r\n]/.test(flags.path + bin)) fail('The path may not contain quotes, $ or backticks.')
     const file = c.ssh ? flags.path : path.resolve(flags.path)
@@ -375,7 +375,7 @@ function model(cfg, [cmd, name], flags, on) {
   if (flags.background) e.background = true
   cfg.models[name] ||= { on: {} }
   cfg.models[name].on[where] = e; save(cfg)
-  console.log(`Added ${name} on ${where}. Start it with: local-llm start ${name}${where === cfg.default ? '' : ` --${where}`}`)
+  console.log(`Added ${name} on ${where}. Start it with: llm-fleet start ${name}${where === cfg.default ? '' : ` --${where}`}`)
 }
 function doctor(cfg) {
   for (const [n, c] of Object.entries(cfg.computers)) {
@@ -392,18 +392,18 @@ function doctor(cfg) {
 function key(cfg, words, on) {
   const c = on ?? cfg.default, pc = cfg.computers[c]
   if (pc.url) fail('Keys are managed by whoever runs that computer.')
-  if (!['add', 'remove', 'list'].includes(words[0]) || (words[0] !== 'list' && !NAME.test(words[1] || ''))) fail('Use: local-llm key add NAME, key remove NAME or key list')
+  if (!['add', 'remove', 'list'].includes(words[0]) || (words[0] !== 'list' && !NAME.test(words[1] || ''))) fail('Use: llm-fleet key add NAME, key remove NAME or key list')
   const r = spawnSync(...argv(pc, [...gateway(c, pc), ...words.slice(0, 2)]), { stdio: ['ignore', 'inherit', 'inherit'] })
   process.exitCode = r.status ?? 1
 }
 async function menu(cfg) {
   await status(cfg)
-  if (!process.stdin.isTTY) return console.log('\nSee "local-llm help" for commands.')
+  if (!process.stdin.isTTY) return console.log('\nSee "llm-fleet help" for commands.')
   const opts = []
   if (running().length) opts.push(['Stop everything', () => stop(cfg)], ['Open Claude Code with the running model', () => code(cfg, [], [])])
   for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) opts.push([`Start ${m} on ${c}`, () => start(cfg, m, { replace: running().some(r => r.kind === 'server' && (r.computer === c || r.port === v.on[c].port)) }, [], c)])
   for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) if (running().some(r => r.kind === 'server' && r.computer === c && r.model === m)) opts.push([`Share ${m} (public, key needed)`, () => share(cfg, m, {}, [], c)])
-  if (!opts.length) return console.log('\nNo models yet. See: local-llm help')
+  if (!opts.length) return console.log('\nNo models yet. See: llm-fleet help')
   console.log('\n' + opts.map(([t], i) => `  ${i + 1}. ${t}`).join('\n'))
   const a = await ask('\nNumber (Enter to quit): ')
   if (a && opts[a - 1]) await opts[a - 1][1]()
@@ -419,7 +419,7 @@ export async function main(args) {
   const on = pickComputer(cfg, flags)
   const only = (...ok) => { for (const f of Object.keys(flags)) if (!ok.includes(f)) fail(`Unknown option --${f} for "${cmd}".`) }
   const need = () => { if (words.length !== 1) fail(`Say which model: ${Object.keys(cfg.models).join(', ') || 'none set up yet'}.`); return words[0] }
-  if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: local-llm code --${on}`)
+  if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: llm-fleet code --${on}`)
   switch (cmd) {
     case 'start': if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
     case 'share': return share(cfg, need(), flags, rest, on)
@@ -436,6 +436,6 @@ export async function main(args) {
       if (!fs.existsSync(f)) fail('There is no log yet.')
       spawnSync('tail', ['-n', '60', ...(flags.follow ? ['-f'] : []), f], { stdio: 'inherit' }); return
     }
-    default: fail(`Unknown command "${cmd}". See: local-llm help`)
+    default: fail(`Unknown command "${cmd}". See: llm-fleet help`)
   }
 }

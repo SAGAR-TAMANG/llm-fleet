@@ -2,7 +2,7 @@
 
 Bug reports from setups other than mine are the most useful thing right now: Linux, other engines, other Windows versions.
 
-**Reporting a problem.** Include the command, what it printed, the output of `local-llm doctor`, and the last lines of `local-llm logs MODEL`. Remove addresses and keys first.
+**Reporting a problem.** Include the command, what it printed, the output of `llm-fleet doctor`, and the last lines of `llm-fleet logs MODEL`. Remove addresses and keys first.
 
 **Changing code.**
 
@@ -10,11 +10,11 @@ Bug reports from setups other than mine are the most useful thing right now: Lin
 git clone https://github.com/SAGAR-TAMANG/llm-fleet.git
 cd llm-fleet
 npm test
-node bin/local-llm.js help
+node bin/llm-fleet.js help
 ```
 
 - No dependencies: Node's own modules for the command, Python's standard library for the key checker.
-- Tests use a stand-in server, so you need no model. Set `LOCAL_LLM_HOME` to a temporary folder to try things without touching your own settings.
+- Tests use a stand-in server, so you need no model. Set `LLM_FLEET_HOME` to a temporary folder to try things without touching your own settings.
 - Anything that starts a process must also end it, including when the connection is lost. Changes to `src/channel.js` need a real test on the system they affect, because the automated tests do not cover SSH or Windows.
 
 | File | What it does |

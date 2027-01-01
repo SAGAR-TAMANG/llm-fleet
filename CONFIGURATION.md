@@ -1,6 +1,6 @@
 # Settings
 
-`~/.config/local-llm/config.json` can be edited by hand. Keys for other people's addresses are kept separately in `secrets.json`.
+`~/.config/llm-fleet/config.json` can be edited by hand. Keys for other people's addresses are kept separately in `secrets.json`.
 
 ```json
 {
@@ -26,7 +26,7 @@
 }
 ```
 
-Each entry under `settings` becomes a flag: `local-llm start big --desktop --thinking high`. `values` can also be an object that maps a friendly name to the text put into the command.
+Each entry under `settings` becomes a flag: `llm-fleet start big --desktop --thinking high`. `values` can also be an object that maps a friendly name to the text put into the command.
 
 | Model option | Meaning |
 |---|---|

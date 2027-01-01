@@ -7,12 +7,12 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'local-llm.js')
+const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
 const up = async p => { try { return (await fetch(`http://127.0.0.1:${p}/v1/models`)).status } catch { return 0 } }
 const wait = async (f, ms = 15000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)) } return false }
 async function setup() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'llm test ')), env = { ...process.env, LOCAL_LLM_HOME: home }
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'llm test ')), env = { ...process.env, LLM_FLEET_HOME: home }
   const cli = (...a) => { const r = spawnSync(process.execPath, [bin, ...a], { env, encoding: 'utf8', input: '', timeout: 60000 }); return { code: r.status, out: r.stdout + r.stderr } }
   const a = await freePort(), b = await freePort()
   const cmd = (name, mode = '') => `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} ${name}{suffix} ${mode}`
