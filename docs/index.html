@@ -88,7 +88,9 @@ sk-local-…</s>
 </tbody></table>
 <figcaption><b>Table 1.</b> Measured from a Mac, with the model on a Windows 11 desktop on the same network.</figcaption>
 </figure>
-<p>To share with the laptop closed, say for how long: <code>llm-fleet share qwen4 --desktop --for 8h</code>. The other computer then runs the model, the address and the key checker by itself, and ends all three when the time is up.</p>
+<p>To share with the laptop closed, say for how long:</p>
+<pre><code>llm-fleet share qwen4 --desktop --for 8h</code></pre>
+<p>The other computer then runs the model, the address and the key checker by itself, and ends all three when the time is up.</p>
 <aside>If you remove a key while that computer cannot be reached, the key works until the two connect again or the time is up. The command tells you so.</aside>
 <p>If a model does not stop when asked, the command says it may still be running. It never reports “Stopped” without checking.</p>
 </section>
