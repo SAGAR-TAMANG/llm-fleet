@@ -1,0 +1,441 @@
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import readline from 'node:readline/promises'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, load, save, secrets, saveSecrets, running, write } from './config.js'
+import { argv, copyTo, detectOs, run } from './channel.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const GATEWAY = path.join(HERE, '..', 'gateway', 'gateway.py')
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+const HELP = `local-llm: run, share and use local models on any of your computers
+
+  local-llm                         menu
+  local-llm status                  what is running, and where
+  local-llm start MODEL             start a model in the background
+  local-llm share MODEL             also give it a public address (Tailscale Funnel); callers need a key
+  local-llm share MODEL --private   the same, only for your own Tailscale devices
+  local-llm stop [MODEL]            stop it (or everything)
+  local-llm code [MODEL] [-- ...]   Claude Code using the running model
+  local-llm logs MODEL [--follow]
+
+  local-llm key add|remove NAME, key list
+  local-llm computer add NAME --ssh HOST       a computer you can reach with "ssh HOST"
+  local-llm computer add NAME --url ADDRESS    someone's shared address (asks for the key)
+  local-llm computer list | remove NAME | default NAME
+  local-llm model add NAME --path FILE [--context 32768] [--port 8080] [--bin llama-server]
+  local-llm model add NAME --command "..." [--port 8080]      any other engine; {port} is filled in
+  local-llm model list | remove NAME
+  local-llm doctor                  check every computer
+
+Choosing a computer: --on NAME, or just --NAME. Without it, your default computer is used.
+start and share also take: --replace (stop what is running there first), --alongside, the model's own
+settings (see "model list"), and extra engine flags after --.
+Settings: ${CONFIG}`
+
+/** Splits arguments into words, flags and everything after "--". */
+export function parse(args, bools = []) {
+  const words = [], flags = {}
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '--') return { words, flags, rest: args.slice(i + 1) }
+    if (!a.startsWith('--')) { words.push(a); continue }
+    const [name, ...v] = a.slice(2).split('=')
+    if (v.length) flags[name] = v.join('=')
+    else if (bools.includes(name)) flags[name] = true
+    else if (i + 1 < args.length && !args[i + 1].startsWith('--')) flags[name] = args[++i]
+    else fail(`--${name} needs a value.`)
+  }
+  return { words, flags, rest: [] }
+}
+
+/** Which computer: --on NAME or --NAME, else undefined. Removes the flag. */
+function pickComputer(cfg, flags) {
+  const named = Object.keys(cfg.computers).filter(n => flags[n] === true)
+  const on = flags.on ?? named[0]
+  for (const n of [...named, 'on']) delete flags[n]
+  if (named.length > 1 || (flags.on && named.length)) fail('Choose one computer.')
+  if (on !== undefined && !cfg.computers[on]) fail(`There is no computer called "${on}". You have: ${Object.keys(cfg.computers).join(', ')}.`)
+  return on
+}
+
+/** Finds a model's entry. Without a chosen computer: the default one, else the only one that has the model. */
+export function resolve(cfg, model, on) {
+  const m = cfg.models[model]
+  if (!m) fail(`There is no model called "${model}". You have: ${Object.keys(cfg.models).join(', ') || 'none yet (see "local-llm model add")'}.`)
+  const places = Object.keys(m.on || {})
+  const computer = on ?? (places.includes(cfg.default) ? cfg.default : places.length === 1 ? places[0] : undefined)
+  if (!computer) fail(`${model} is set up on: ${places.join(', ')}. Choose one with --on NAME.`)
+  if (!places.includes(computer)) fail(`${model} is not set up on ${computer}. It is on: ${places.join(', ')}.`)
+  return { computer, entry: m.on[computer] }
+}
+
+/** Fills {port} and the model's own settings into its command. */
+export function fill(entry, flags) {
+  const v = { port: entry.port }, settings = entry.settings || {}
+  for (const k of Object.keys(flags)) if (!settings[k]) fail(`Unknown option --${k}.${Object.keys(settings).length ? ` This model has: ${Object.keys(settings).map(s => '--' + s).join(', ')}.` : ''}`)
+  for (const [k, s] of Object.entries(settings)) {
+    const x = String(flags[k] ?? s.default), many = s.values
+    if (many && !(Array.isArray(many) ? many.map(String).includes(x) : Object.hasOwn(many, x))) fail(`--${k} must be one of: ${(Array.isArray(many) ? many : Object.keys(many)).join(', ')}.`)
+    if (!many && !/^[\w.:+-]{1,60}$/.test(x)) fail(`--${k}: only letters, numbers and . : + - _ are allowed.`)
+    v[k] = many && !Array.isArray(many) ? many[x] : x
+  }
+  const put = s => s?.replace(/\{(\w+)\}/g, (all, k) => Object.hasOwn(v, k) ? v[k] : all)
+  return { command: put(entry.command), stop: put(entry.stop) }
+}
+
+const extraArgs = (rest, win) => rest.map(a => {
+  if (win && /["&|<>^%\r\n]/.test(a)) fail(`This extra flag has characters that are not safe to send to Windows: ${a}`)
+  return win ? (/\s/.test(a) ? `"${a}"` : a) : `'${a.replace(/'/g, `'\\''`)}'`
+}).join(' ')
+
+const portBusy = port => new Promise(ok => {
+  const s = net.connect({ host: '127.0.0.1', port }, () => { s.destroy(); ok(true) })
+  s.on('error', () => ok(false)); s.setTimeout(1500, () => { s.destroy(); ok(true) })
+})
+
+async function info(base, key, ms = 4000) {
+  const headers = key ? { authorization: `Bearer ${key}` } : {}
+  const get = async p => { const r = await fetch(base + p, { headers, signal: AbortSignal.timeout(ms) }); return r.ok ? r.json() : Promise.reject(Object.assign(new Error(String(r.status)), { status: r.status })) }
+  const m = (await get('/v1/models')).data[0]
+  let ctx = m.context_length
+  if (!ctx) try { const p = await get('/props'); ctx = p.default_generation_settings?.n_ctx ?? p.n_ctx } catch {}
+  return { id: m.id, ctx: ctx || undefined }
+}
+
+const logFile = (computer, name) => path.join(DATA_DIR, 'logs', `${computer}__${name}.log`)
+const tail = (file, n = 15) => { try { return fs.readFileSync(file, 'utf8').trimEnd().split(/\r?\n/).slice(-n).join('\n') } catch { return '' } }
+const localUrl = r => `http://127.0.0.1:${r.port}`
+
+/** Starts the background supervisor and returns its process. */
+function supervise(job) {
+  fs.mkdirSync(path.dirname(job.log), { recursive: true }); fs.mkdirSync(RUN_DIR, { recursive: true })
+  fs.writeFileSync(job.log, '', { mode: 0o600 })
+  const file = path.join(DATA_DIR, `job-${crypto.randomUUID()}`)
+  write(file, job)
+  const p = spawn(process.execPath, [path.join(HERE, 'supervisor.js'), file], { detached: true, stdio: 'ignore' })
+  p.unref()
+  return p
+}
+async function end(r, quiet) {
+  if (!quiet) console.log(r.kind === 'share' ? `Taking ${r.model} offline...` : `Stopping ${r.model} on ${r.computer}...`)
+  try { process.kill(r.pid, 'SIGTERM') } catch {}
+  for (let i = 0; i < 175; i++) { if (!running().some(x => x.pid === r.pid)) return confirm(r); await sleep(200) }
+  fail(`${r.model} on ${r.computer} did not stop within 35 seconds (process ${r.pid}).`)
+}
+/** The other side reports whether the port was really free again. */
+function confirm(r) {
+  if (r.kind === 'server' && /LLM_(STILL_RUNNING|NO_ANSWER)/.test(tail(r.log, 5))) fail(`${r.model} may still be running on ${r.computer} (port ${r.port}): it did not confirm that it stopped. Log: ${r.log}`)
+}
+/** Waits for a check to succeed. Ctrl+C or a failure stops what was being started. */
+async function until(p, log, seconds, check, what) {
+  let cancelled = false, dead = false
+  const onInt = () => { cancelled = true }
+  process.on('SIGINT', onInt); process.on('SIGTERM', onInt); p.on('exit', () => { dead = true })
+  const bar = process.stdout.isTTY
+  try {
+    for (const t0 = Date.now(); ;) {
+      const r = await check()
+      if (r) return r
+      const s = Math.round((Date.now() - t0) / 1000)
+      if (bar) process.stdout.write(`\r${what}... ${s}s `)
+      if (dead) {
+        const t = tail(log)
+        if (/LLM_PORT_BUSY/.test(t)) fail('\nThat port is already in use on that computer by something this program did not start.')
+        fail(`\n${what} failed. Last lines of its log (${log}):\n${t}`)
+      }
+      if (cancelled || s > seconds) {
+        const r = running().find(x => x.pid === p.pid)
+        if (r) await end(r, true); else try { process.kill(p.pid, 'SIGTERM') } catch {}
+        fail(cancelled ? '\nCancelled.' : `\n${what} took longer than ${seconds} seconds, so it was stopped. Log: ${log}`)
+      }
+      await sleep(700)
+    }
+  } finally { if (bar) process.stdout.write('\r\x1b[K'); process.off('SIGINT', onInt); process.off('SIGTERM', onInt) }
+}
+
+const startFlags = cfg => ['private', 'replace', 'alongside', ...Object.keys(cfg.computers)]
+async function start(cfg, model, flags, rest, on) {
+  const { computer, entry } = resolve(cfg, model, on)
+  const target = cfg.computers[computer]
+  const { replace, alongside, private: _p, ...settings } = flags
+  const have = running().filter(r => r.kind === 'server')
+  const same = have.find(r => r.computer === computer && r.model === model)
+  if (same && !replace) {
+    if (Object.keys(settings).length || rest.length) fail(`${model} is already running on ${computer}. Add --replace to restart it with new settings.`)
+    console.log(`${model} is already running on ${computer}: ${localUrl(same)}`)
+    return same
+  }
+  const { command, stop } = fill(entry, settings)
+  const others = have.filter(r => r.computer === computer || r.port === entry.port)
+  if (others.length && replace) for (const r of others) await stopServer(r)
+  else if (others.length && !(alongside && others.every(r => r.port !== entry.port))) {
+    const r = others[0]
+    fail(`${r.model} is running on ${r.computer} (port ${r.port}). Add --replace to stop it first${r.port !== entry.port ? ', or --alongside to run both' : ''}.`)
+  }
+  if (await portBusy(entry.port)) fail(`Port ${entry.port} on this computer is in use by something this program did not start.`)
+  const log = logFile(computer, model)
+  const spec = { command: [command, extraArgs(rest, target.os === 'windows')].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
+  const p = supervise({ kind: 'server', computer, model, port: entry.port, target, spec, log })
+  let got
+  await until(p, log, entry.timeout || 300, async () => {
+    // an answer alone proves nothing: it could come from another program already using that port
+    if (!fs.readFileSync(log, 'utf8').includes('LLM_STARTED')) return false
+    try {
+      const h = await fetch(`http://127.0.0.1:${entry.port}/health`, { signal: AbortSignal.timeout(2000) })
+      if (h.status === 503) return false
+      got = await info(`http://127.0.0.1:${entry.port}`)
+      return true
+    } catch { return false }
+  }, `Starting ${model} on ${computer}`)
+  console.log(`${model} is running on ${computer}${got.ctx ? ` with ${got.ctx.toLocaleString('en-US')} tokens of context` : ''}.\n  Address on this computer: ${localUrl(entry)}   (for apps: ${localUrl(entry)}/v1)`)
+  return running().find(r => r.pid === p.pid)
+}
+async function stopServer(r) {
+  for (const s of running()) if (s.kind === 'share' && s.computer === r.computer && s.model === r.model) await end(s)
+  await end(r)
+}
+
+// ---- sharing ----
+function shareDir(c) { return c.dir || (c.ssh ? '.local-llm' : path.join(DATA_DIR, 'share')) }
+const inDir = (c, f) => shareDir(c) + (c.os === 'windows' && shareDir(c).includes('\\') ? '\\' : '/') + f
+/** Words that run the key checker on a computer, after making sure it has the current version. */
+function gateway(name, c) {
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(GATEWAY)).digest('hex')
+  const mark = path.join(DATA_DIR, 'gateway.json')
+  let done = {}
+  try { done = JSON.parse(fs.readFileSync(mark, 'utf8')) } catch {}
+  const id = `${hash} ${c.ssh || ''} ${shareDir(c)}`
+  if (done[name] !== id || (!c.ssh && !fs.existsSync(inDir(c, 'gateway.py')))) {
+    if (!c.ssh) { fs.mkdirSync(shareDir(c), { recursive: true, mode: 0o700 }); fs.copyFileSync(GATEWAY, inDir(c, 'gateway.py')) }
+    else {
+      const d = shareDir(c).replace(/'/g, '')
+      const r = run(c, { unix: `mkdir -p '${d}' && chmod 700 '${d}'`, windows: `New-Item -ItemType Directory -Force -Path '${d}' | Out-Null` })
+      if (!r.ok) fail(`Could not prepare ${name}: ${r.err || r.out}`)
+      copyTo(c, GATEWAY, inDir(c, 'gateway.py'))
+    }
+    write(mark, { ...done, [name]: id })
+  }
+  return [c.python || (c.os === 'windows' ? 'python' : 'python3'), '-u', inDir(c, 'gateway.py')]
+}
+async function share(cfg, model, flags, rest, on) {
+  const { computer } = resolve(cfg, model, on), c = cfg.computers[computer]
+  const old = running().find(r => r.kind === 'share' && r.computer === computer)
+  if (old && old.model === model && !flags.replace) return console.log(`${model} is already shared at ${old.url || 'its address'}`)
+  const words = gateway(computer, c)
+  const keys = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
+  if (keys.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(keys.stderr || keys.stdout || '').trim()}`)
+  if (/No keys yet/.test(keys.stdout)) fail(`Nobody has a key yet, so nobody could use it. Make one first: local-llm key add NAME${computer === cfg.default ? '' : ` --on ${computer}`}`)
+  const server = await start(cfg, model, flags, rest, on)
+  for (const r of running()) if (r.kind === 'share' && r.computer === computer) await end(r)
+  const log = logFile(computer, 'share')
+  const p = supervise({ kind: 'share', computer, model, private: !!flags.private, log,
+    argv: argv(c, [...words, 'serve', flags.private ? '--tailnet' : '--funnel', '--port', String(c.sharePort || 8099), '--model-port', String(server.port)]) })
+  let note = false
+  await until(p, log, 180, async () => {
+    const t = tail(log, 60), link = t.match(/https:\/\/login\.tailscale\.com\/\S+/)
+    if (link && !note) { note = true; console.log(`\nTailscale needs your approval once. Open this, approve, and wait here:\n  ${link[0]}`) }
+    return /Available (on the internet|within)/.test(t)
+  }, 'Going online')
+  const url = tail(log, 60).match(/https:\/\/[\w.-]+(?=\/)/)?.[0]
+  const r = running().find(x => x.pid === p.pid)
+  if (!r) fail(`It went offline again. Log: ${log}`)
+  const { file, ...state } = r
+  write(file, { ...state, url })
+  console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}: ${url}/v1   (model name: ${(await info(localUrl(server))).id})\nTake it offline with: local-llm stop`)
+}
+
+// ---- commands ----
+async function status(cfg) {
+  const all = running(), servers = all.filter(r => r.kind === 'server')
+  if (!all.length) console.log('Nothing is running.')
+  for (const r of servers) {
+    const s = all.find(x => x.kind === 'share' && x.computer === r.computer && x.model === r.model)
+    const up = await info(localUrl(r)).catch(() => null), min = Math.round((Date.now() - r.started) / 60000)
+    console.log(`${r.model} on ${r.computer}: ${up ? `running, ${min} min${up.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}` : 'starting or not answering'}\n  this computer: ${localUrl(r)}/v1\n  ${s ? `${s.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${s.url || ''}/v1` : 'not shared'}`)
+  }
+  for (const s of all) if (s.kind === 'share' && !servers.some(r => r.computer === s.computer && r.model === s.model)) console.log(`${s.computer}: still shared at ${s.url}, but its model has stopped. Run: local-llm stop`)
+  const remote = Object.entries(cfg.computers).filter(([, c]) => c.url), sec = secrets()
+  for (const [n, c] of remote) console.log(`${n}: ${await info(c.url, sec[n]).then(i => `answering with ${i.id}`, e => e.status === 401 ? 'key refused' : 'not reachable')} (${c.url})`)
+}
+async function stop(cfg, model, on) {
+  const all = running().filter(r => (!model || r.model === model) && (!on || r.computer === on))
+  if (!all.length) return console.log(model ? `${model} is not running.` : 'Nothing is running.')
+  for (const r of all.filter(r => r.kind === 'share')) await end(r)
+  for (const r of all.filter(r => r.kind === 'server')) await end(r)
+  console.log('Stopped.')
+}
+async function ask(q, hidden) {
+  if (!process.stdin.isTTY) { let t = ''; for await (const d of process.stdin) t += d; return t.trim() }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+  if (hidden) { process.stdout.write(q); rl._writeToOutput = () => {} }
+  try { return (await rl.question(hidden ? '' : q)).trim() } finally { rl.close(); if (hidden) console.log() }
+}
+async function code(cfg, words, rest, on) {
+  let model = words[0], url, key = 'local'
+  if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
+  else {
+    const all = running().filter(r => r.kind === 'server' && (!model || r.model === model) && (!on || r.computer === on))
+    if (!all.length) fail(`${model || 'No model'} is ${model ? 'not ' : ''}running. Start one with: local-llm start MODEL`)
+    if (all.length > 1) fail(`Several are running (${all.map(r => `${r.model} on ${r.computer}`).join(', ')}). Say which one.`)
+    url = localUrl(all[0])
+  }
+  const m = await info(url, key, 15000).catch(e => fail(e.status === 401 ? 'The key was refused.' : `No answer from ${url}.`))
+  const ctx = m.ctx || 32768, dir = cfg.claudeDir || path.join(DATA_DIR, 'claude')
+  console.log(`Claude Code with ${m.id} at ${url} (${ctx.toLocaleString('en-US')} tokens of context)`)
+  const first = path.join(dir, '.claude.json')     // its own settings folder, without the first-run login screen
+  if (!fs.existsSync(first)) write(first, { hasCompletedOnboarding: true, theme: 'dark' })
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_DEFAULT_HAIKU_MODEL: m.id,
+    CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.min(16000, Math.floor(ctx / 4))),
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0' }
+  delete env.ANTHROPIC_API_KEY
+  process.on('SIGINT', () => {})
+  const p = spawn('claude', ['--model', m.id, ...rest], { stdio: 'inherit', env })
+  process.exitCode = await new Promise((ok, no) => { p.on('exit', c => ok(c ?? 1)); p.on('error', e => no(e.code === 'ENOENT' ? Object.assign(new Error('Claude Code is not installed on this computer.'), { expected: true }) : e)) })
+}
+const newName = (kind, n, have) => {
+  if (!n || !NAME.test(n)) fail(`Give the ${kind} a name made of letters, numbers, - and _.`)
+  if (kind === 'computer' && RESERVED.includes(n)) fail(`"${n}" is used by the program itself. Pick another name.`)
+  if (have[n]) fail(`There is already a ${kind} called ${n}. Remove it first.`)
+}
+async function computer(cfg, [cmd, name], flags) {
+  if (cmd === 'add') {
+    newName('computer', name, cfg.computers)
+    for (const m of Object.values(cfg.models)) for (const e of Object.values(m.on || {})) if (e.settings?.[name]) fail(`"${name}" is already the name of a model setting. Pick another name.`)
+    if (flags.url) {
+      const url = flags.url.replace(/\/+$/, '').replace(/\/v1$/, '')
+      if (!/^https:\/\/[^\s/]+|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) fail('The address must start with https:// (or be on this computer).')
+      const key = await ask('Key (hidden while you type, Enter for none): ', true)
+      cfg.computers[name] = { url }; save(cfg)
+      if (key) saveSecrets({ ...secrets(), [name]: key })
+      const r = await info(url, key, 15000).then(i => `It answers with ${i.id}.`, e => e.status === 401 ? 'But the key was refused.' : 'It is not answering right now.')
+      return console.log(`Added ${name}. ${r}\nUse it with: local-llm code --${name}`)
+    }
+    if (!flags.ssh || flags.ssh.startsWith('-') || /\s/.test(flags.ssh)) fail('Use: local-llm computer add NAME --ssh HOST   (or --url ADDRESS)')
+    const c = { ssh: flags.ssh, os: detectOs(flags.ssh) }
+    if (flags.python) c.python = flags.python
+    if (flags.dir) c.dir = flags.dir
+    cfg.computers[name] = c; save(cfg)
+    return console.log(`Added ${name} (${c.os}). Next, tell it about a model: local-llm model add NAME --path FILE --${name}`)
+  }
+  if (cmd === 'list' || !cmd) {
+    for (const [n, c] of Object.entries(cfg.computers)) console.log(`${n}${n === cfg.default ? ' (default)' : ''}: ${c.url || (c.ssh ? `${c.os}, ssh ${c.ssh}` : 'this computer')}`)
+    return
+  }
+  if (!cfg.computers[name]) fail(`There is no computer called "${name}".`)
+  if (cmd === 'default') { if (cfg.computers[name].url) fail('The default must be a computer that runs models.'); cfg.default = name; save(cfg); return console.log(`${name} is now the default.`) }
+  if (cmd === 'remove') {
+    if (name === 'local') fail('This computer is always in the list.')
+    if (running().some(r => r.computer === name)) fail(`Something is running on ${name}. Stop it first.`)
+    delete cfg.computers[name]
+    for (const [m, v] of Object.entries(cfg.models)) { delete v.on?.[name]; if (!Object.keys(v.on || {}).length) delete cfg.models[m] }
+    if (cfg.default === name) cfg.default = 'local'
+    save(cfg); const s = secrets(); delete s[name]; saveSecrets(s)
+    return console.log(`Removed ${name} from the settings. Nothing on that computer was changed.`)
+  }
+  fail('Use: local-llm computer add, list, remove or default')
+}
+function model(cfg, [cmd, name], flags, on) {
+  if (cmd === 'list' || !cmd) {
+    for (const [n, m] of Object.entries(cfg.models)) for (const [c, e] of Object.entries(m.on)) {
+      const s = Object.entries(e.settings || {}).map(([k, v]) => `--${k} ${v.values ? (Array.isArray(v.values) ? v.values : Object.keys(v.values)).join('|') : 'VALUE'} (${v.default})`).join('  ')
+      console.log(`${n} on ${c}, port ${e.port}${s ? `\n    ${s}` : ''}`)
+    }
+    if (!Object.keys(cfg.models).length) console.log('No models yet. See: local-llm help')
+    return
+  }
+  if (cmd === 'remove') {
+    if (!cfg.models[name]) fail(`There is no model called "${name}".`)
+    if (on) delete cfg.models[name].on[on]
+    if (!on || !Object.keys(cfg.models[name].on).length) delete cfg.models[name]
+    save(cfg); return console.log(`Removed ${name}${on ? ` on ${on}` : ''} from the settings. The model file was not deleted.`)
+  }
+  if (cmd !== 'add') fail('Use: local-llm model add, list or remove')
+  const where = on ?? cfg.default, c = cfg.computers[where]
+  if (c.url) fail(`${where} is someone's shared address, so models cannot be added there.`)
+  newName('model', name, cfg.models[name]?.on?.[where] ? cfg.models : {})
+  const port = Number(flags.port || 8080)
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('--port must be between 1024 and 65535.')
+  let e
+  if (flags.command) e = { command: flags.command, port }
+  else {
+    if (!flags.path) fail('Use: local-llm model add NAME --path FILE   (a .gguf for llama.cpp), or --command "..." for any other engine')
+    const bin = flags.bin || 'llama-server'
+    if (/["$`\r\n]/.test(flags.path + bin)) fail('The path may not contain quotes, $ or backticks.')
+    const file = c.ssh ? flags.path : path.resolve(flags.path)
+    if (!c.ssh && !fs.existsSync(file)) fail(`There is no file at ${file}.`)
+    e = { command: `"${bin}" -m "${file}" --alias ${name} -c {context} -np 1 --jinja --host 127.0.0.1 --port {port}`, port, settings: { context: { default: flags.context || '32768' } } }
+  }
+  for (const k of ['stop', 'cwd']) if (flags[k]) e[k] = flags[k]
+  if (flags.background) e.background = true
+  cfg.models[name] ||= { on: {} }
+  cfg.models[name].on[where] = e; save(cfg)
+  console.log(`Added ${name} on ${where}. Start it with: local-llm start ${name}${where === cfg.default ? '' : ` --${where}`}`)
+}
+function doctor(cfg) {
+  for (const [n, c] of Object.entries(cfg.computers)) {
+    if (c.url) continue
+    const py = c.python || (c.os === 'windows' ? 'python' : 'python3')
+    const r = run(c, {
+      unix: `echo connected; '${py}' --version 2>&1 | head -1; if [ -x "$(command -v tailscale)" ] || [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then echo "Tailscale: installed"; else echo "Tailscale: not found (needed only for sharing)"; fi; command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader; true`,
+      windows: `'connected'; try { & '${py}' --version 2>&1 | % { "$_" } } catch { 'Python: not found (needed only for sharing)' }; if (Test-Path 'C:\\Program Files\\Tailscale\\tailscale.exe') { 'Tailscale: installed' } else { 'Tailscale: not found (needed only for sharing)' }; if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader }; exit 0`,
+    })
+    console.log(`${n}:\n${(r.ok ? r.out : `NOT REACHABLE  ${r.err}`).split('\n').map(l => '  ' + l).join('\n')}`)
+  }
+  console.log(`Claude Code: ${spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'not installed'}`)
+}
+function key(cfg, words, on) {
+  const c = on ?? cfg.default, pc = cfg.computers[c]
+  if (pc.url) fail('Keys are managed by whoever runs that computer.')
+  if (!['add', 'remove', 'list'].includes(words[0]) || (words[0] !== 'list' && !NAME.test(words[1] || ''))) fail('Use: local-llm key add NAME, key remove NAME or key list')
+  const r = spawnSync(...argv(pc, [...gateway(c, pc), ...words.slice(0, 2)]), { stdio: ['ignore', 'inherit', 'inherit'] })
+  process.exitCode = r.status ?? 1
+}
+async function menu(cfg) {
+  await status(cfg)
+  if (!process.stdin.isTTY) return console.log('\nSee "local-llm help" for commands.')
+  const opts = []
+  if (running().length) opts.push(['Stop everything', () => stop(cfg)], ['Open Claude Code with the running model', () => code(cfg, [], [])])
+  for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) opts.push([`Start ${m} on ${c}`, () => start(cfg, m, { replace: running().some(r => r.kind === 'server' && (r.computer === c || r.port === v.on[c].port)) }, [], c)])
+  for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) if (running().some(r => r.kind === 'server' && r.computer === c && r.model === m)) opts.push([`Share ${m} (public, key needed)`, () => share(cfg, m, {}, [], c)])
+  if (!opts.length) return console.log('\nNo models yet. See: local-llm help')
+  console.log('\n' + opts.map(([t], i) => `  ${i + 1}. ${t}`).join('\n'))
+  const a = await ask('\nNumber (Enter to quit): ')
+  if (a && opts[a - 1]) await opts[a - 1][1]()
+  else if (a) fail('That is not on the list.')
+}
+
+export async function main(args) {
+  const cmd = args[0], cfg = load()
+  if (!cmd) return menu(cfg)
+  if (['help', '--help', '-h'].includes(cmd)) return console.log(HELP)
+  if (['version', '--version', '-v'].includes(cmd)) return console.log(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version)
+  const { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow'])
+  const on = pickComputer(cfg, flags)
+  const only = (...ok) => { for (const f of Object.keys(flags)) if (!ok.includes(f)) fail(`Unknown option --${f} for "${cmd}".`) }
+  const need = () => { if (words.length !== 1) fail(`Say which model: ${Object.keys(cfg.models).join(', ') || 'none set up yet'}.`); return words[0] }
+  if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: local-llm code --${on}`)
+  switch (cmd) {
+    case 'start': if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
+    case 'share': return share(cfg, need(), flags, rest, on)
+    case 'stop': only(); return stop(cfg, words[0], on)
+    case 'status': only(); return status(cfg)
+    case 'code': only(); return code(cfg, words, rest, on)
+    case 'key': only(); return key(cfg, words, on)
+    case 'computer': only('ssh', 'url', 'python', 'dir'); return computer(cfg, words, flags)
+    case 'model': only('path', 'bin', 'context', 'port', 'command', 'stop', 'cwd', 'background'); return model(cfg, words, flags, on)
+    case 'doctor': only(); return doctor(cfg)
+    case 'logs': {
+      only('follow')
+      const f = logFile(resolve(cfg, need(), on ?? running().find(r => r.model === words[0])?.computer).computer, words[0])
+      if (!fs.existsSync(f)) fail('There is no log yet.')
+      spawnSync('tail', ['-n', '60', ...(flags.follow ? ['-f'] : []), f], { stdio: 'inherit' }); return
+    }
+    default: fail(`Unknown command "${cmd}". See: local-llm help`)
+  }
+}

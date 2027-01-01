@@ -1,0 +1,40 @@
+{
+  "name": "llm-fleet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Start, share and use local LLM servers on any of your computers with one command",
+  "type": "module",
+  "bin": {
+    "local-llm": "bin/local-llm.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "gateway/gateway.py",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "keywords": [
+    "llm",
+    "llama.cpp",
+    "local",
+    "self-hosted",
+    "ssh",
+    "tailscale"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SAGAR-TAMANG/llm-fleet.git"
+  }
+}
