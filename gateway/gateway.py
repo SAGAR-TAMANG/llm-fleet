@@ -4,6 +4,9 @@
   gateway.py serve [--funnel | --tailnet] [--port 8099] [--model-port 8094]   check keys, pass allowed calls to the model
   gateway.py add NAME | remove NAME | list  manage keys (only a hash of each key is stored)
 
+llm-fleet adds --keys-from-stdin: the key list then comes from the computer that started this, as a line "keys {...}"
+each time it changes. It is kept in memory only, and keys.json here is ignored.
+
 Only the calls in ALLOWED get through. Prompts and replies are never logged. While serving, it expects a line on
 standard input at least every 90 seconds (the program that started it sends them) and otherwise takes itself offline.
 """
@@ -20,7 +23,12 @@ ALLOWED = {("GET", "/v1/models"), ("POST", "/v1/chat/completions"), ("POST", "/v
 MAX_BODY, MAX_WAITING, MAX_PER_KEY, KEEPALIVE = 20_000_000, 8, 3, 10
 
 
+SENT = None         # with --keys-from-stdin: the key list received last
+
+
 def load_keys():
+    if SENT is not None:
+        return SENT
     try:
         with open(KEYS, encoding="utf-8") as f:
             return json.load(f)
@@ -251,7 +259,7 @@ class Server(ThreadingHTTPServer):
 
 
 def serve(opts):
-    global PORT, MODEL_PORT
+    global PORT, MODEL_PORT, SENT
     mode = "--funnel" if "--funnel" in opts else "--tailnet" if "--tailnet" in opts else ""
     if "--port" in opts:
         PORT = int(opts[opts.index("--port") + 1])
@@ -260,10 +268,20 @@ def serve(opts):
     if mode and not TAILSCALE:
         sys.exit("gateway: Tailscale is not installed on this computer.")
     beat = [time.time()]
+    if "--keys-from-stdin" in opts:
+        SENT = {}       # nobody gets in until the list arrives
 
     def listen():
-        for _ in sys.stdin:
+        global SENT
+        for line in sys.stdin:
             beat[0] = time.time()
+            if SENT is not None and line.startswith("keys "):
+                try:
+                    new = json.loads(line[5:])
+                    SENT = {str(n): {"sha256": str(v["sha256"])} for n, v in new["keys"].items()}
+                    print(f"gateway: using key list {new['id']}", flush=True)
+                except Exception as e:      # not confirmed, so the sender reports it
+                    print(f"gateway: could not read the key list ({type(e).__name__})", flush=True)
         beat[0] = 0
     srv = Server(("127.0.0.1", PORT), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

@@ -79,7 +79,7 @@ llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
 | `llm-fleet share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
-| `llm-fleet key add NAME`, `remove`, `list` | One key per person |
+| `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
 | `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
 | `llm-fleet doctor` | Check every computer |
@@ -89,11 +89,11 @@ llm-fleet model add other --port 8090 --command "my-engine serve --port {port}"
 The computer that runs the model needs [Tailscale](https://tailscale.com/kb/1223/funnel) and Python 3.
 
 ```bash
-llm-fleet key add anna --desktop      # shown once; give it to Anna
+llm-fleet key add anna                # shown once; give it to Anna
 llm-fleet share big --desktop         # add --private for only your own Tailscale devices
 ```
 
-Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `llm-fleet` can use it with Claude Code:
+A key works for every model you share, from any of your computers. Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `llm-fleet` can use it with Claude Code:
 
 ```bash
 llm-fleet computer add friend --url https://your-address.ts.net
@@ -109,7 +109,7 @@ flowchart LR
   end
 ```
 
-**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. Only hashes of keys are stored, and removing a key works at once. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
+**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. The key list stays on the computer you type on, as hashes only, and is sent to whichever computer is sharing. Removing a key works at once, and the command tells you if a computer did not confirm it. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
 
 > [!IMPORTANT]
 > The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.

@@ -1,4 +1,5 @@
 // Settings (computers and models), saved keys, and the list of what is running.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +9,7 @@ export const CONFIG_DIR = base || path.join(os.homedir(), '.config', 'llm-fleet'
 export const DATA_DIR = base || path.join(os.homedir(), '.local', 'share', 'llm-fleet')
 export const CONFIG = path.join(CONFIG_DIR, 'config.json')
 const SECRETS = path.join(CONFIG_DIR, 'secrets.json')
+const KEYS = path.join(CONFIG_DIR, 'keys.json')
 export const RUN_DIR = path.join(DATA_DIR, 'run')
 
 export function fail(msg) { const e = new Error(msg); e.expected = true; throw e }
@@ -36,6 +38,9 @@ export function load() {
 export const save = c => write(CONFIG, c)
 export const secrets = () => read(SECRETS, {})
 export const saveSecrets = s => write(SECRETS, s)
+/** Who may use your shared models: one list for all your computers. `id` is new after every change. */
+export const keys = () => read(KEYS, { id: 'none', keys: {} })
+export const saveKeys = k => { const all = { id: crypto.randomUUID(), keys: k }; write(KEYS, all); return all }
 
 const alive = pid => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 /** Everything started by this program that is still running. */

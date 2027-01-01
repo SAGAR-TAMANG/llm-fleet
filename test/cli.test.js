@@ -87,6 +87,25 @@ test('the key checker lets in only valid keys', async t => {
   py('remove', 'me'); assert.equal((await go('/v1/models', key)).status, 401)
   g.stdin.end(); assert.ok(await wait(async () => await up(port) === 0, 6000), 'goes offline when its starter disappears')
 })
+test('one key list for every computer, used at once by whatever is shared', async t => {
+  const { cli, home, env, a } = await setup(), port = await freePort(), log = path.join(home, 'share.log'), job = path.join(home, 'job')
+  const keyOf = r => r.out.match(/sk-local-\S+/)[0], go = async k => (await fetch(`http://127.0.0.1:${port}/v1/models`, { headers: { authorization: `Bearer ${k}` } })).status
+  assert.match(cli('share', 'one').out, /Nobody has a key yet/)
+  let r = cli('key', 'add', 'anna'); assert.equal(r.code, 0, r.out); const anna = keyOf(r); assert.match(r.out, /any of your computers/)
+  assert.ok(!fs.readFileSync(path.join(home, 'keys.json'), 'utf8').includes(anna)); assert.equal(fs.statSync(path.join(home, 'keys.json')).mode & 0o77, 0)
+  assert.equal(cli('key', 'add', 'anna').code, 1); assert.equal(cli('key', 'remove', 'nobody').code, 1); assert.match(cli('key', 'list').out, /^anna /)
+  // a share as the program starts it, only without Tailscale
+  const m = spawn(process.execPath, [path.join(here, 'fake-server.js'), String(a), 'm']); fs.writeFileSync(log, '')
+  fs.writeFileSync(job, JSON.stringify({ kind: 'share', computer: 'local', model: 'm', log, argv: ['python3', ['-u', path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
+  const s = spawn(process.execPath, [path.join(here, '..', 'src', 'supervisor.js'), job], { env }); t.after(() => { m.kill(); s.kill() })
+  assert.ok(await wait(async () => await up(a) === 200 && await go(anna).catch(() => 0) === 200))
+  r = cli('key', 'add', 'ben'); assert.equal(r.code, 0, r.out); assert.match(r.out, /starting now/); const ben = keyOf(r); assert.equal(await go(ben), 200)
+  r = cli('key', 'remove', 'anna'); assert.equal(r.code, 0, r.out); assert.match(r.out, /no longer works anywhere/); assert.equal(await go(anna), 401); assert.equal(await go(ben), 200)
+  s.kill(); assert.ok(await wait(async () => await up(port) === 0)); await wait(() => !fs.readdirSync(path.join(home, 'run')).length)
+  // a share that does not answer must not be reported as done
+  fs.writeFileSync(path.join(home, 'run', 'x.json'), JSON.stringify({ kind: 'share', computer: 'far', model: 'm', pid: process.pid, log })); t.after(() => fs.rmSync(path.join(home, 'run', 'x.json'), { force: true }))
+  r = cli('key', 'remove', 'ben'); assert.equal(r.code, 1); assert.match(r.out, /MAY STILL WORK/)
+})
 test('a stop command that does nothing is reported, not called stopped', async t => {
   const { cli, b, home, env } = await setup(), f = path.join(home, 'config.json'), c = JSON.parse(fs.readFileSync(f)), pidFile = path.join(home, 'engine.pid')
   const engine = `'${process.execPath}' -e 'const c=require("child_process").spawn(process.execPath,[process.argv[1],process.argv[2],"bg"],{detached:true,stdio:"ignore"});c.unref();require("fs").writeFileSync(process.argv[3],String(c.pid))' '${path.join(here, 'fake-server.js')}' {port} '${pidFile}'`

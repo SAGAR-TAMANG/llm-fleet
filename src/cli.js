@@ -6,7 +6,7 @@ import crypto from 'node:crypto'
 import readline from 'node:readline/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, load, save, secrets, saveSecrets, running, write } from './config.js'
+import { CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
 import { argv, copyTo, detectOs, run } from './channel.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -227,15 +227,15 @@ async function share(cfg, model, flags, rest, on) {
   const { computer } = resolve(cfg, model, on), c = cfg.computers[computer]
   const old = running().find(r => r.kind === 'share' && r.computer === computer)
   if (old && old.model === model && !flags.replace) return console.log(`${model} is already shared at ${old.url || 'its address'}`)
+  if (!Object.keys(keys().keys).length) fail('Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME')
   const words = gateway(computer, c)
-  const keys = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
-  if (keys.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(keys.stderr || keys.stdout || '').trim()}`)
-  if (/No keys yet/.test(keys.stdout)) fail(`Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME${computer === cfg.default ? '' : ` --on ${computer}`}`)
+  const works = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
+  if (works.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(works.stderr || works.stdout || '').trim()}`)
   const server = await start(cfg, model, flags, rest, on)
   for (const r of running()) if (r.kind === 'share' && r.computer === computer) await end(r)
   const log = logFile(computer, 'share')
   const p = supervise({ kind: 'share', computer, model, private: !!flags.private, log,
-    argv: argv(c, [...words, 'serve', flags.private ? '--tailnet' : '--funnel', '--port', String(c.sharePort || 8099), '--model-port', String(server.port)]) })
+    argv: argv(c, [...words, 'serve', '--keys-from-stdin', flags.private ? '--tailnet' : '--funnel', '--port', String(c.sharePort || 8099), '--model-port', String(server.port)]) })
   let note = false
   await until(p, log, 180, async () => {
     const t = tail(log, 60), link = t.match(/https:\/\/login\.tailscale\.com\/\S+/)
@@ -389,12 +389,34 @@ function doctor(cfg) {
   }
   console.log(`Claude Code: ${spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'not installed'}`)
 }
-function key(cfg, words, on) {
-  const c = on ?? cfg.default, pc = cfg.computers[c]
-  if (pc.url) fail('Keys are managed by whoever runs that computer.')
-  if (!['add', 'remove', 'list'].includes(words[0]) || (words[0] !== 'list' && !NAME.test(words[1] || ''))) fail('Use: llm-fleet key add NAME, key remove NAME or key list')
-  const r = spawnSync(...argv(pc, [...gateway(c, pc), ...words.slice(0, 2)]), { stdio: ['ignore', 'inherit', 'inherit'] })
-  process.exitCode = r.status ?? 1
+async function key([cmd, name, ...more], on) {
+  if (!['add', 'remove', 'list'].includes(cmd) || more.length || (cmd === 'list' ? name : !NAME.test(name || ''))) fail('Use: llm-fleet key add NAME, key remove NAME or key list')
+  const all = keys().keys
+  if (cmd === 'list') {
+    for (const [n, k] of Object.entries(all)) console.log(`${n}  (added ${k.added})`)
+    return console.log(Object.keys(all).length ? '\nEach key works for every model you share, from any of your computers.' : 'No keys yet.')
+  }
+  const had = Object.hasOwn(all, name)
+  if (cmd === 'add' && had) fail(`${name} already has a key. Remove it first to make a new one.`)
+  if (cmd === 'remove' && !had) fail(`There is no key called ${name}.`)
+  if (cmd === 'add') {
+    const k = `sk-local-${crypto.randomBytes(32).toString('base64url')}`
+    all[name] = { sha256: crypto.createHash('sha256').update(k).digest('hex'), added: new Date().toLocaleDateString('sv') }
+    console.log(`Key for ${name} (shown only once, save it now):\n${k}\n`)
+  } else delete all[name]
+  const { id } = saveKeys(all), shares = running().filter(r => r.kind === 'share')
+  const late = []
+  for (const s of shares) {
+    const end = Date.now() + 10000
+    let ok
+    while (!(ok = tail(s.log, 200).includes(`using key list ${id}`)) && Date.now() < end) await sleep(200)
+    if (!ok) late.push(s)
+  }
+  if (on) console.log(`Keys work on all your computers, so --${on} is not needed here.`)
+  if (!late.length) return console.log(cmd === 'add' ? `It works for every model you share, from any of your computers${shares.length ? ', starting now' : ''}.` : `Removed ${name}. That key no longer works anywhere.`)
+  const where = late.map(s => `${s.model} on ${s.computer}`).join(', ')
+  fail(cmd === 'add' ? `The key is saved, but ${where} did not confirm it. Stop and share it again to use the key there.`
+    : `${name} is off the list, but ${where} did not confirm it, so THE KEY MAY STILL WORK THERE. Run "llm-fleet stop" to be sure.`)
 }
 async function menu(cfg) {
   await status(cfg)
@@ -426,7 +448,7 @@ export async function main(args) {
     case 'stop': only(); return stop(cfg, words[0], on)
     case 'status': only(); return status(cfg)
     case 'code': only(); return code(cfg, words, rest, on)
-    case 'key': only(); return key(cfg, words, on)
+    case 'key': only(); return key(words, on)
     case 'computer': only('ssh', 'url', 'python', 'dir'); return computer(cfg, words, flags)
     case 'model': only('path', 'bin', 'context', 'port', 'command', 'stop', 'cwd', 'background'); return model(cfg, words, flags, on)
     case 'doctor': only(); return doctor(cfg)

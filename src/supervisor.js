@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { RUN_DIR, write } from './config.js'
+import { RUN_DIR, keys, write } from './config.js'
 import { openServer } from './channel.js'
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
@@ -19,6 +19,15 @@ write(file, { ...info, pid: process.pid, started: Date.now() })
 
 const beat = setInterval(() => child.stdin.write('beat\n'), 5000)
 child.stdin.write('beat\n')
+// The key checker gets the key list from here, again after every change, so a removed key stops working everywhere.
+let sent
+function sendKeys() {
+  let all
+  try { all = keys() } catch { return }         // not readable right now: try again at the next check
+  if (all.id !== sent) { sent = all.id; child.stdin.write(`keys ${JSON.stringify(all)}\n`) }
+}
+const watch = job.kind === 'share' ? setInterval(sendKeys, 500) : undefined
+if (watch) sendKeys()
 // sharing from a laptop would otherwise end when it goes to sleep
 if (job.kind === 'share' && process.platform === 'darwin') spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {})
 
@@ -26,7 +35,7 @@ let stopping = false
 function stop() {
   if (stopping) return
   stopping = true
-  clearInterval(beat)
+  clearInterval(beat); clearInterval(watch)
   child.stdin.end('stop\n')
   setTimeout(() => { fs.writeSync(log, 'LLM_NO_ANSWER\n'); child.kill('SIGTERM') }, 25000)
   setTimeout(() => child.kill('SIGKILL'), 30000)

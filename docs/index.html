@@ -55,7 +55,7 @@
 <div><p class="c">llm-fleet start mymodel --desktop</p><p>mymodel is running on desktop with 204,800 tokens of context.
   Address on this computer: http://127.0.0.1:8094</p></div>
 <div><p class="c">cd my-project</p><p class="c">llm-fleet code</p><p>Claude Code with mymodel at http://127.0.0.1:8094 (204,800 tokens of context)</p></div>
-<div class="on"><p class="c">llm-fleet key add anna --desktop</p><p>Key for anna (shown only once, save it now): sk-local-…</p><p class="c">llm-fleet share mymodel --desktop</p><p>Online for anyone with a key: https://desktop.your-network.ts.net/v1</p></div>
+<div class="on"><p class="c">llm-fleet key add anna</p><p>Key for anna (shown only once, save it now): sk-local-…</p><p class="c">llm-fleet share mymodel --desktop</p><p>Online for anyone with a key: https://desktop.your-network.ts.net/v1</p></div>
 <div><p class="c">llm-fleet stop</p><p>Taking mymodel offline...
 Stopping mymodel on desktop...
 Stopped.</p></div>
@@ -77,7 +77,7 @@ llm-fleet stop</code></pre></div>
 <h2>Share your graphics card, not your computer</h2>
 <p>Friends need only an address and a key. Nothing to install, and no port to open on your router.</p>
 <ol class="path"><li><b>A friend's app</b><span>Sends a request with the key you gave them.</span></li><li><b>Tailscale Funnel</b><span>Passes it on, still encrypted, to your computer.</span></li><li><b>Key checker</b><span>Refuses wrong keys and hides everything except the model.</span></li><li><b>Your model</b><span>Listens only to its own computer.</span></li></ol>
-<div class="two"><div><h3>What protects you</h3><ul class="plain"><li>One key per person. Removing a key works at once.</li><li>Only a hash of each key is stored.</li><li>The log has names and times, never prompts.</li><li>One request runs at a time, so nobody can flood your card.</li><li>Want it only for yourself? Add <code>--private</code> and only your own Tailscale devices can reach it.</li></ul></div>
+<div class="two"><div><h3>What protects you</h3><ul class="plain"><li>One key per person, for everything you share. Removing it works at once, on every computer.</li><li>Only a hash of each key is stored.</li><li>The log has names and times, never prompts.</li><li>One request runs at a time, so nobody can flood your card.</li><li>Want it only for yourself? Add <code>--private</code> and only your own Tailscale devices can reach it.</li></ul></div>
 <div><h3>What to know first</h3><ul class="plain"><li>As the owner, you could read what people send. Tell them.</li><li>The address is public, so the keys are what keep strangers out.</li><li>It has had no outside security review. The checker is <a href="https://github.com/SAGAR-TAMANG/llm-fleet/blob/main/gateway/gateway.py">one Python file</a> you can read.</li></ul></div></div>
 </div></section>
 
@@ -102,7 +102,7 @@ llm-fleet start mymodel</code></pre></div></li>
 llm-fleet model add big --desktop --path 'D:\models\big.gguf' \
   --bin 'D:\llama.cpp\llama-server.exe'
 llm-fleet start big --desktop</code></pre></div></li>
-<li><div><h3>Share it, if you want to</h3><p>The computer with the model needs Tailscale and Python 3.</p><pre><code>llm-fleet key add anna --desktop
+<li><div><h3>Share it, if you want to</h3><p>The computer with the model needs Tailscale and Python 3.</p><pre><code>llm-fleet key add anna
 llm-fleet share big --desktop</code></pre></div></li>
 </ol></div></section>
 
