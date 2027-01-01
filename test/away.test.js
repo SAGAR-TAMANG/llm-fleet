@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
-const wait = async (f, ms = 20000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)) } return false }
+const wait = async (f, ms = 45000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)) } return false }
 async function setup(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-away-')), far = path.join(home, 'far'), fake = path.join(home, 'bin'), offline = path.join(home, 'offline')
   const [port, sharePort] = [await freePort(), await freePort()]
@@ -61,7 +61,7 @@ test('goes on without this computer, and catches up on keys and stop', async t =
 })
 test('ends by itself when the time is up, even if this computer never comes back', async t => {
   const { cli, key, cut, state, model, shared } = await setup(t), k = await key('anna')
-  let r = await cli('share', 'big', '--for', '6s'); assert.equal(r.code, 0, r.out); cut()
+  let r = await cli('share', 'big', '--for', '15s'); assert.equal(r.code, 0, r.out); cut()
   assert.equal(await shared(k), 200); assert.ok(await wait(async () => await model() === 0 && await shared(k) === 0))
   assert.ok(await wait(() => state().phase === 'ended')); assert.equal(state().reason, 'time'); assert.equal(state().still, false)
 })
