@@ -1,41 +1,59 @@
-# llm-fleet
+<p align="center">
+  <a href="https://sagar-tamang.github.io/llm-fleet/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/img/banner-dark.png">
+      <img src="docs/img/banner.png" width="820" alt="llm-fleet: a laptop, a desktop running a model and a friend's device drawn as ships, under signal flags spelling FLEET">
+    </picture>
+  </a>
+</p>
 
-One command to start, share and use local LLMs on any of your computers.
+<h3 align="center">One command to start, share and use local LLMs on any of your computers</h3>
 
-You have a laptop, and a desktop with a better graphics card. `local-llm` starts a model on either one, makes it available on your laptop as if it ran there, and can give it an address that friends or your phone can use with a key.
+<p align="center">
+  <a href="https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml"><img src="https://github.com/SAGAR-TAMANG/llm-fleet/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f4c9c" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/node-20%2B-0f4c9c" alt="Node 20 or newer">
+  <img src="https://img.shields.io/badge/dependencies-0-0f4c9c" alt="No dependencies">
+</p>
 
-```text
-local-llm start glimmer --desktop     start a model on another computer
-local-llm code                        Claude Code using that model
-local-llm share glimmer --desktop     public address, one key per person
-local-llm status
-local-llm stop
-```
+<p align="center">
+  <a href="https://sagar-tamang.github.io/llm-fleet/"><b>Website</b></a> ·
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#share-a-model"><b>Sharing</b></a> ·
+  <a href="CONFIGURATION.md"><b>Settings</b></a> ·
+  <a href="CONTRIBUTING.md"><b>Contributing</b></a>
+</p>
 
-It does not include an engine or download models. It runs the engine you already use: llama.cpp, or anything else that answers the OpenAI-style `/v1/models` and `/v1/chat/completions` calls.
+Your best graphics card is in the desktop, and you work on the laptop. `local-llm` starts the model over there, makes it answer on your laptop as if it ran there, and can lend it to friends who have a key.
 
-**Status:** early. Tested from a Mac, running models on that Mac and on a Windows 11 desktop, with llama.cpp, Strata and Splash. Linux should work but has not been tested. Windows works as the computer that runs the model, not as the one you type commands on.
+<p align="center"><img src="docs/img/demo.svg" width="760" alt="Terminal: local-llm start, share, status and stop for a model on a desktop computer"></p>
 
-## Install
+## Highlights
 
-Needs Node 20 or newer.
+- **Any computer you can reach with `ssh`.** Windows, macOS or Linux can run the model. You type on a Mac or Linux.
+- **Any engine.** llama.cpp works out of the box. Anything else with an OpenAI-style API can be added with its start command.
+- **Claude Code in one step.** `local-llm code` opens it with the running model and the right context size. Your normal login is not touched.
+- **Sharing with a key per person.** A public HTTPS address through Tailscale Funnel, with no router changes.
+- **Cleans up after itself.** If your laptop crashes, sleeps or loses its connection, the other computer stops the model and takes the address down.
+- **Small.** No dependencies.
+
+It does not include an engine or download models.
+
+## Quick start
+
+You need Node 20 or newer, an engine such as [llama.cpp](https://github.com/ggml-org/llama.cpp), and a model file.
 
 ```bash
-git clone https://github.com/SAGAR-TAMANG/llm-fleet.git
-cd llm-fleet
-npm install -g .
-```
+npm install -g github:SAGAR-TAMANG/llm-fleet
 
-## Set up
-
-Your own computer is there from the start, under the name `local`. Add a model that uses llama.cpp:
-
-```bash
 local-llm model add mymodel --path ~/models/model.gguf --context 32768
 local-llm start mymodel
+local-llm code
 ```
 
-Add another computer. `ssh HOST` must already work without typing a password:
+### Add another computer
+
+`ssh HOST` must already work without typing a password.
 
 ```bash
 local-llm computer add desktop --ssh HOST
@@ -43,95 +61,75 @@ local-llm model add big --desktop --path 'D:\models\big.gguf' --bin 'D:\llama.cp
 local-llm start big --desktop
 ```
 
-For any other engine, give the whole command. `{port}` is filled in:
+`--desktop` is short for `--on desktop` and works with the name of any computer you add. Without it, the default computer is used, which you can change with `local-llm computer default NAME`.
+
+### Use another engine
+
+Give the whole command. `{port}` is filled in:
 
 ```bash
 local-llm model add other --port 8090 --command "my-engine serve --port {port}"
 ```
 
-`--desktop` is short for `--on desktop` and works for any computer you add. Without it, the default computer is used (`local-llm computer default NAME`).
+## Commands
 
-## Share
+| Command | What it does |
+|---|---|
+| `local-llm` | Menu |
+| `local-llm start MODEL` | Start a model in the background |
+| `local-llm code [MODEL]` | Claude Code with the running model |
+| `local-llm share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
+| `local-llm key add NAME`, `remove`, `list` | One key per person |
+| `local-llm status`, `logs MODEL`, `stop` | See what is running, and stop it |
+| `local-llm computer`, `local-llm model` | Add, list and remove |
+| `local-llm doctor` | Check every computer |
 
-Sharing uses [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). The computer that runs the model needs Tailscale and Python 3.
+## Share a model
+
+The computer that runs the model needs [Tailscale](https://tailscale.com/kb/1223/funnel) and Python 3.
 
 ```bash
 local-llm key add anna --desktop      # shown once; give it to Anna
 local-llm share big --desktop         # add --private for only your own Tailscale devices
 ```
 
-Apps need the address it prints, ending in `/v1`, and the key. On another computer with this tool:
+Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `local-llm` can use it with Claude Code:
 
 ```bash
-local-llm computer add home --url https://your-address.ts.net
-local-llm code --home
+local-llm computer add friend --url https://your-address.ts.net
+local-llm code --friend
 ```
 
-What protects it:
-
-- The engine listens only on `127.0.0.1`. A small key checker ([gateway.py](gateway/gateway.py), Python standard library only) stands in front of it and lets through the model list, chat, completions and Claude-style messages. Nothing else is reachable, even with a key.
-- Only hashes of keys are stored. Removing a key works at once. The log has names, times and results, never prompts.
-- Encryption ends on your computer, so Tailscale cannot read prompts. **You can**, as the owner of the computer, and so can whatever your engine logs. Tell the people you share with.
-- The address is public and its name can be found in certificate lists. The keys are what keep people out.
-- It has not had an outside security review.
-
-One request runs at a time. Others wait, up to 8 in total and 3 per key.
-
-## When things stop
-
-Models run in the background until `local-llm stop`. Your computer sends a signal to the other one every few seconds. If that ends because of a crash, sleep or a lost connection, the other computer stops the model and takes the address down by itself. So the computer you start from has to stay awake.
-
-## Settings
-
-`~/.config/local-llm/config.json` can be edited by hand. Keys for other people's addresses are kept separately in `secrets.json`.
-
-```json
-{
-  "default": "local",
-  "computers": {
-    "local": {},
-    "desktop": { "ssh": "HOST", "os": "windows" }
-  },
-  "models": {
-    "big": {
-      "on": {
-        "desktop": {
-          "port": 8094,
-          "command": "D:\\llama.cpp\\llama-server.exe -m D:\\models\\big.gguf -c {context} --reasoning-effort {thinking} --port {port}",
-          "settings": {
-            "context": { "default": "65536" },
-            "thinking": { "default": "medium", "values": ["low", "medium", "high"] }
-          }
-        }
-      }
-    }
-  }
-}
+```mermaid
+flowchart LR
+  A[Friend's app<br>with a key] -- HTTPS --> B[Tailscale Funnel]
+  B -- still encrypted --> C
+  subgraph Your computer
+    C[Key checker] --> D[Model<br>127.0.0.1 only]
+  end
 ```
 
-Each entry under `settings` becomes a flag: `local-llm start big --desktop --thinking high`. `values` can also be an object that maps a friendly name to the text put into the command.
+**What protects it.** The [key checker](gateway/gateway.py) lets through the model list, chat, completions and Claude-style messages, and nothing else. Only hashes of keys are stored, and removing a key works at once. The log has names, times and results, never prompts. One request runs at a time; up to 8 can be open in total and 3 per key.
 
-| Model option | Meaning |
-|---|---|
-| `cwd`, `env` | Folder and environment variables for the command |
-| `background: true` | The command returns while the engine keeps running |
-| `stop` | Command that stops such an engine |
-| `timeout` | Seconds to wait for it to be ready (300) |
+> [!IMPORTANT]
+> The address is public, so the keys are what keep strangers out. Encryption ends on your computer: Tailscale cannot read prompts, but **you can**, so tell the people you share with. This has had no outside security review.
 
-| Computer option | Meaning |
-|---|---|
-| `dir` | Where the key checker and keys are kept |
-| `python` | Which Python to use |
-| `sharePort` | Port for the key checker (8099) |
+## How it stops things
 
-## Tests
+While a model runs on another computer, yours sends it a signal every few seconds. If the signals end, the other computer stops the model by itself. So the computer you start from has to stay awake.
 
-```bash
-npm test
-```
+`local-llm stop` checks that the port is really free again, and tells you if it is not.
 
-They use a stand-in server, so no model is needed.
+## Status
+
+Version 0.1, used from a Mac with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. Windows works as the computer that runs the model, not as the one you type on.
+
+**Looking for something else?** [llama-swap](https://github.com/mostlygeek/llama-swap) switches models automatically when an app asks for one by name. [LM Link](https://lmstudio.ai/link) connects your own devices if you use LM Studio.
+
+## Contributing
+
+Reports from other setups help most. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT
+[MIT](LICENSE). Made by [Sagar Tamang](https://sagartamang.com/). The website uses the [Barlow](https://github.com/jpt/barlow) typeface, under the SIL Open Font License.

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-fleet: run and share local LLMs across your computers</title>
+<meta name="description" content="Start a local LLM on your desktop from your laptop, use it in Claude Code or any app, and share it with one API key per person. Free and open source.">
+<link rel="canonical" href="https://sagar-tamang.github.io/llm-fleet/">
+<meta name="author" content="Sagar Tamang">
+<meta name="theme-color" content="#f3f6f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1727" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="llm-fleet">
+<meta property="og:title" content="One command for local LLMs on all your computers">
+<meta property="og:description" content="Start a local LLM on your desktop from your laptop, use it in Claude Code or any app, and share it with one API key per person. Free and open source.">
+<meta property="og:url" content="https://sagar-tamang.github.io/llm-fleet/">
+<meta property="og:image" content="https://sagar-tamang.github.io/llm-fleet/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="llm-fleet: signal flags spelling FLEET above the words One command for local LLMs on all your computers">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "llm-fleet", "alternateName": "local-llm", "url": "https://sagar-tamang.github.io/llm-fleet/", "image": "https://sagar-tamang.github.io/llm-fleet/img/og.png", "description": "Command-line tool to start, share and use local LLMs on any of your computers over SSH, with one API key per person.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux", "softwareVersion": "0.1.0", "license": "https://opensource.org/license/mit", "codeRepository": "https://github.com/SAGAR-TAMANG/llm-fleet", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Sagar Tamang", "url": "https://sagartamang.com/", "sameAs": ["https://github.com/SAGAR-TAMANG"]}}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does llm-fleet include a model or an engine?", "acceptedAnswer": {"@type": "Answer", "text": "No. It starts the engine you already use, such as llama.cpp, with a model file you already have. Any engine that answers the OpenAI-style /v1/models and /v1/chat/completions calls can be added with its own start command."}}, {"@type": "Question", "name": "Can I use a local model with Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Run local-llm code inside a project. It points Claude Code at the running model, sets the right context size, and uses a separate settings folder, so your normal Claude login is not touched."}}, {"@type": "Question", "name": "Can the model run on a Windows PC while I work on a Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, that is the setup it was built on. The Windows PC needs an SSH server you can log in to without typing a password. You type commands on a Mac or Linux computer."}}, {"@type": "Question", "name": "Do I have to open a port on my router?", "acceptedAnswer": {"@type": "Answer", "text": "No. Your own computers talk over SSH. Sharing uses Tailscale Funnel, which gives the computer a public HTTPS address without changes to your router."}}, {"@type": "Question", "name": "Can anyone with the address use my model?", "acceptedAnswer": {"@type": "Answer", "text": "No. Every call needs a key that you created. You make one key per person, and removing a key works at once."}}, {"@type": "Question", "name": "Who can read the prompts?", "acceptedAnswer": {"@type": "Answer", "text": "The encryption ends on the computer that runs the model, so Tailscale cannot read them. The owner of that computer could, so tell the people you share with."}}, {"@type": "Question", "name": "What does it cost?", "acceptedAnswer": {"@type": "Answer", "text": "llm-fleet is free and open source under the MIT license. Tailscale has its own plans and limits for Funnel."}}]}]</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap">
+<a class="brand" href="#main"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="0" y="0" width="64" height="64" fill="#fff"/><path d="M32 0L64 32L32 64L0 32Z" fill="#d3202f"/><rect x="0.5" y="0.5" width="63" height="63" fill="none" stroke="#0c2340" stroke-opacity=".28"/></svg>llm-fleet</a>
+<nav aria-label="Page"><a href="#what">What it does</a><a href="#sharing">Sharing</a><a href="#setup">Set up</a><a href="#faq">Questions</a></nav>
+<a class="btn" href="https://github.com/SAGAR-TAMANG/llm-fleet">GitHub</a>
+</div></header>
+<main id="main">
+<div class="hero"><div class="wrap">
+<svg class="flags" viewBox="0 0 340 60" role="img" aria-label="Maritime signal flags spelling FLEET" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="60" height="60" fill="#fff"/><path d="M30 0L60 30L30 60L0 30Z" fill="#d3202f"/><rect x="0.5" y="0.5" width="59" height="59" fill="none" stroke="#0c2340" stroke-opacity=".28"/><rect x="70" y="0" width="60" height="60" fill="#ffc91f"/><rect x="100" y="0" width="30" height="30" fill="#14171c"/><rect x="70" y="30" width="30" height="30" fill="#14171c"/><rect x="70.5" y="0.5" width="59" height="59" fill="none" stroke="#0c2340" stroke-opacity=".28"/><rect x="140" y="0" width="60" height="30" fill="#0f4c9c"/><rect x="140" y="30" width="60" height="30" fill="#d3202f"/><rect x="140.5" y="0.5" width="59" height="59" fill="none" stroke="#0c2340" stroke-opacity=".28"/><rect x="210" y="0" width="60" height="30" fill="#0f4c9c"/><rect x="210" y="30" width="60" height="30" fill="#d3202f"/><rect x="210.5" y="0.5" width="59" height="59" fill="none" stroke="#0c2340" stroke-opacity=".28"/><rect x="280" y="0" width="20" height="60" fill="#d3202f"/><rect x="300" y="0" width="20" height="60" fill="#fff"/><rect x="320" y="0" width="20" height="60" fill="#0f4c9c"/><rect x="280.5" y="0.5" width="59" height="59" fill="none" stroke="#0c2340" stroke-opacity=".28"/></svg>
+<h1>One command for local LLMs on all your computers</h1>
+<p class="lead">Your best graphics card is in the desktop. You work on the laptop. <span style="white-space:nowrap">llm-fleet</span> starts the model over there, lets you use it here, and can share it with friends who have a key.</p>
+<div class="install"><div class="copy"><code id="cmd">npm install -g github:SAGAR-TAMANG/llm-fleet</code><button type="button" data-copy="cmd">Copy</button></div><a href="#setup">How to set it up</a></div>
+</div>
+<div class="demo" data-step="2">
+<div class="wrap"><svg class="sea" viewBox="0 0 1080 262" role="img" aria-labelledby="seat"><title id="seat">Three computers drawn as ships: your laptop, your desktop running the model, and a friend's phone. Connections light up as the model is started, used and shared.</title>
+<path class="wire w1" d="M300 150H440"/><path class="wire w2" d="M662 150H800"/>
+<g class="ship a"><line class="mast" x1="266" y1="26" x2="266" y2="198"/><g class="flag f-lap"><rect x="268" y="26" width="46" height="46" fill="#ffc91f"/><rect x="291" y="26" width="23" height="23" fill="#14171c"/><rect x="268" y="49" width="23" height="23" fill="#14171c"/><rect x="268.5" y="26.5" width="45" height="45" fill="none" stroke="#0c2340" stroke-opacity=".28"/></g>
+<rect class="frame" x="86" y="88" width="168" height="104" rx="6"/><rect class="scr" x="98" y="100" width="144" height="80"/><text class="scrt" x="170" y="147">you</text>
+<path class="hull" d="M38 196H310L278 262H70Z"/><text class="lbl" x="174" y="235">your laptop</text></g><g class="ship b"><line class="mast" x1="636" y1="26" x2="636" y2="198"/><g class="flag f-desk"><rect x="638" y="26" width="46" height="46" fill="#fff"/><path d="M661 26L684 49L661 72L638 49Z" fill="#d3202f"/><rect x="638.5" y="26.5" width="45" height="45" fill="none" stroke="#0c2340" stroke-opacity=".28"/></g>
+<rect class="frame" x="456" y="88" width="168" height="104" rx="6"/><rect class="scr" x="468" y="100" width="144" height="80"/><text class="scrt" x="540" y="147">model</text>
+<path class="hull" d="M408 196H680L648 262H440Z"/><text class="lbl" x="544" y="235">your desktop</text></g><g class="ship c"><line class="mast" x1="1016" y1="26" x2="1016" y2="198"/><g class="flag f-pal"><rect x="1018" y="26" width="15.3333" height="46" fill="#d3202f"/><rect x="1033.33" y="26" width="15.3333" height="46" fill="#fff"/><rect x="1048.67" y="26" width="15.3333" height="46" fill="#0f4c9c"/><rect x="1018.5" y="26.5" width="45" height="45" fill="none" stroke="#0c2340" stroke-opacity=".28"/></g>
+<rect class="frame" x="836" y="88" width="168" height="104" rx="6"/><rect class="scr" x="848" y="100" width="144" height="80"/><text class="scrt" x="920" y="147">friend</text>
+<path class="hull" d="M788 196H1060L1028 262H820Z"/><text class="lbl" x="924" y="235">any device</text></g></svg></div>
+<div class="deck"><div class="wrap" style="padding-top:1.6rem">
+<ul class="steps" aria-label="Show a step"><li><button type="button" aria-pressed="false">Start</button></li><li><button type="button" aria-pressed="false">Use</button></li><li><button type="button" aria-pressed="true">Share</button></li><li><button type="button" aria-pressed="false">Stop</button></li></ul>
+<div class="term" aria-live="polite">
+<div><p class="c">local-llm start mymodel --desktop</p><p>mymodel is running on desktop with 204,800 tokens of context.
+  Address on this computer: http://127.0.0.1:8094</p></div>
+<div><p class="c">cd my-project</p><p class="c">local-llm code</p><p>Claude Code with mymodel at http://127.0.0.1:8094 (204,800 tokens of context)</p></div>
+<div class="on"><p class="c">local-llm key add anna --desktop</p><p>Key for anna (shown only once, save it now): sk-local-…</p><p class="c">local-llm share mymodel --desktop</p><p>Online for anyone with a key: https://desktop.your-network.ts.net/v1</p></div>
+<div><p class="c">local-llm stop</p><p>Taking mymodel offline...
+Stopping mymodel on desktop...
+Stopped.</p></div>
+</div></div></div></div></div>
+
+<section id="what"><div class="wrap">
+<h2>Stop keeping a folder of start scripts</h2>
+<p>A script per model, per computer, each with its own flags, in a terminal window you must not close. llm-fleet keeps all of that in one settings file.</p>
+<div class="rows">
+<div class="row"><div><h3>Start a model on any computer</h3><p>It runs in the background and answers on your laptop as if it ran there. Your own flags work too, such as a context size or thinking level.</p></div><pre><code>local-llm start mymodel --desktop</code></pre></div>
+<div class="row"><div><h3>Use it in Claude Code or any app</h3><p>One command opens Claude Code with the running model. Other apps use the OpenAI-style address it prints.</p></div><pre><code>local-llm code</code></pre></div>
+<div class="row"><div><h3>See what is running, and stop it</h3><p>Every computer in one list, including whether a model is public. Stop checks that the model has really ended.</p></div><pre><code>local-llm status
+local-llm stop</code></pre></div>
+<div class="row"><div><h3>Keep the engine you like</h3><p>llama.cpp works out of the box. Anything else with an OpenAI-style API can be added with its start command.</p></div><pre><code>local-llm model add other --port 8090 \
+  --command "my-engine serve --port {port}"</code></pre></div>
+</div></div></section>
+
+<section id="sharing"><div class="wrap">
+<h2>Share your graphics card, not your computer</h2>
+<p>Friends need only an address and a key. Nothing to install, and no port to open on your router.</p>
+<ol class="path"><li><b>A friend's app</b><span>Sends a request with the key you gave them.</span></li><li><b>Tailscale Funnel</b><span>Passes it on, still encrypted, to your computer.</span></li><li><b>Key checker</b><span>Refuses wrong keys and hides everything except the model.</span></li><li><b>Your model</b><span>Listens only to its own computer.</span></li></ol>
+<div class="two"><div><h3>What protects you</h3><ul class="plain"><li>One key per person. Removing a key works at once.</li><li>Only a hash of each key is stored.</li><li>The log has names and times, never prompts.</li><li>One request runs at a time, so nobody can flood your card.</li><li>Want it only for yourself? Add <code>--private</code> and only your own Tailscale devices can reach it.</li></ul></div>
+<div><h3>What to know first</h3><ul class="plain"><li>As the owner, you could read what people send. Tell them.</li><li>The address is public, so the keys are what keep strangers out.</li><li>It has had no outside security review. The checker is <a href="https://github.com/SAGAR-TAMANG/llm-fleet/blob/main/gateway/gateway.py">one Python file</a> you can read.</li></ul></div></div>
+</div></section>
+
+<section id="safe"><div class="wrap">
+<h2>It cleans up when things go wrong</h2>
+<p>Your laptop sends the other computer a signal every few seconds. When the signal ends, so does the model. This is what happened in tests with a Windows desktop:</p>
+<div class="scroll"><table><thead><tr><th scope="col">What happens</th><th scope="col">What the other computer does</th></tr></thead><tbody>
+<tr><th scope="row">The connection is cut</th><td>Model stopped and port free again within 8 seconds</td></tr>
+<tr><th scope="row">The connection goes silent, as when a laptop sleeps</th><td>Model stopped after 90 seconds</td></tr>
+<tr><th scope="row">A model does not stop when asked</th><td>You are told it may still be running, instead of "Stopped"</td></tr>
+<tr><th scope="row">Another program already uses the port</th><td>It refuses to start and leaves the other program alone</td></tr>
+</tbody></table></div></div></section>
+
+<section id="setup"><div class="wrap">
+<h2>Set it up</h2>
+<p>You need Node 20 or newer on a Mac or Linux computer, an engine such as llama.cpp, and a model file.</p>
+<ol class="setup">
+<li><div><h3>Install</h3><pre><code>npm install -g github:SAGAR-TAMANG/llm-fleet</code></pre></div></li>
+<li><div><h3>Add a model on this computer</h3><pre><code>local-llm model add mymodel --path ~/models/model.gguf
+local-llm start mymodel</code></pre></div></li>
+<li><div><h3>Add another computer</h3><p><code>ssh HOST</code> must already work without a password prompt. It can run Windows, macOS or Linux.</p><pre><code>local-llm computer add desktop --ssh HOST
+local-llm model add big --desktop --path 'D:\models\big.gguf' \
+  --bin 'D:\llama.cpp\llama-server.exe'
+local-llm start big --desktop</code></pre></div></li>
+<li><div><h3>Share it, if you want to</h3><p>The computer with the model needs Tailscale and Python 3.</p><pre><code>local-llm key add anna --desktop
+local-llm share big --desktop</code></pre></div></li>
+</ol></div></section>
+
+<section id="status"><div class="wrap">
+<h2>Is it right for you?</h2>
+<p>This is version 0.1. It has been used from a Mac, running models on that Mac and on a Windows 11 desktop, with llama.cpp, Strata and Splash.</p>
+<div class="two"><div><h3>A good fit</h3><ul class="plain"><li>Your models run on more than one computer, or on one you are not sitting at.</li><li>You use different engines for different models.</li><li>You want to lend a model to a few people you know.</li></ul></div>
+<div><h3>Use something else</h3><ul class="plain"><li><a href="https://github.com/mostlygeek/llama-swap">llama-swap</a>, if apps should switch models automatically by name.</li><li><a href="https://lmstudio.ai/link">LM Link</a>, if you use LM Studio and only need your own devices.</li><li>A hosted service, if many people need answers at the same time.</li></ul></div></div>
+</div></section>
+
+<section id="faq"><div class="wrap"><h2>Questions</h2><div class="faq">
+<details><summary>Does llm-fleet include a model or an engine?</summary><p>No. It starts the engine you already use, such as llama.cpp, with a model file you already have. Any engine that answers the OpenAI-style /v1/models and /v1/chat/completions calls can be added with its own start command.</p></details><details><summary>Can I use a local model with Claude Code?</summary><p>Yes. Run local-llm code inside a project. It points Claude Code at the running model, sets the right context size, and uses a separate settings folder, so your normal Claude login is not touched.</p></details><details><summary>Can the model run on a Windows PC while I work on a Mac?</summary><p>Yes, that is the setup it was built on. The Windows PC needs an SSH server you can log in to without typing a password. You type commands on a Mac or Linux computer.</p></details><details><summary>Do I have to open a port on my router?</summary><p>No. Your own computers talk over SSH. Sharing uses Tailscale Funnel, which gives the computer a public HTTPS address without changes to your router.</p></details><details><summary>Can anyone with the address use my model?</summary><p>No. Every call needs a key that you created. You make one key per person, and removing a key works at once.</p></details><details><summary>Who can read the prompts?</summary><p>The encryption ends on the computer that runs the model, so Tailscale cannot read them. The owner of that computer could, so tell the people you share with.</p></details><details><summary>What does it cost?</summary><p>llm-fleet is free and open source under the MIT license. Tailscale has its own plans and limits for Funnel.</p></details>
+</div></div></section>
+</main>
+<footer><div class="wrap"><p>Made by <a href="https://sagartamang.com/">Sagar Tamang</a>. MIT license.</p><p class="l"><a href="https://github.com/SAGAR-TAMANG/llm-fleet">Source code</a><a href="https://github.com/SAGAR-TAMANG/llm-fleet/issues">Report a problem</a><a href="https://www.instagram.com/sagar_builds/">@sagar_builds</a></p></div></footer>
+<script>
+const demo=document.querySelector('.demo'),b=[...demo.querySelectorAll('.steps button')],t=[...demo.querySelectorAll('.term div')]
+let timer
+function show(n){demo.dataset.step=n;b.forEach((x,i)=>x.setAttribute('aria-pressed',i===n));t.forEach((x,i)=>x.classList.toggle('on',i===n))}
+b.forEach((x,i)=>x.addEventListener('click',()=>{clearTimeout(timer);show(i)}))
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){show(0);timer=setTimeout(()=>{show(1);timer=setTimeout(()=>show(2),4000)},4000)}
+document.querySelectorAll('[data-copy]').forEach(x=>x.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(x.dataset.copy).textContent);x.textContent='Copied'}catch{x.textContent='Select it'}setTimeout(()=>x.textContent='Copy',1800)}))
+</script>
+</body>
+</html>
