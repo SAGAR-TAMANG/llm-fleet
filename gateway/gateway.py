@@ -10,7 +10,7 @@ each time it changes. It is kept in memory only, and keys.json here is ignored.
 Only the calls in ALLOWED get through. Prompts and replies are never logged. While serving, it expects a line on
 standard input at least every 90 seconds (the program that started it sends them) and otherwise takes itself offline.
 """
-import hashlib, hmac, http.client, json, os, queue, re, secrets, shutil, subprocess, sys, threading, time
+import hashlib, hmac, http.client, json, os, queue, re, secrets, shutil, socketserver, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -242,6 +242,10 @@ class H(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads, allow_reuse_address, slots = True, False, threading.BoundedSemaphore(64)
+
+    def server_bind(self):      # without the name lookup HTTPServer does here, which can take many seconds
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def process_request(self, request, addr):
         if not self.slots.acquire(blocking=False):

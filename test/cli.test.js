@@ -98,7 +98,7 @@ test('one key list for every computer, used at once by whatever is shared', asyn
   const m = spawn(process.execPath, [path.join(here, 'fake-server.js'), String(a), 'm']); fs.writeFileSync(log, '')
   fs.writeFileSync(job, JSON.stringify({ kind: 'share', computer: 'local', model: 'm', log, argv: ['python3', ['-u', path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
   const s = spawn(process.execPath, [path.join(here, '..', 'src', 'supervisor.js'), job], { env }); t.after(() => { m.kill(); s.kill() })
-  assert.ok(await wait(async () => await up(a) === 200 && await go(anna).catch(() => 0) === 200))
+  assert.ok(await wait(async () => await up(a) === 200 && await go(anna).catch(() => 0) === 200), `log: ${fs.readFileSync(log, 'utf8')}, answers: ${await go(anna).catch(e => e.cause?.code)}`)
   r = cli('key', 'add', 'ben'); assert.equal(r.code, 0, r.out); assert.match(r.out, /starting now/); const ben = keyOf(r); assert.equal(await go(ben), 200)
   r = cli('key', 'remove', 'anna'); assert.equal(r.code, 0, r.out); assert.match(r.out, /no longer works anywhere/); assert.equal(await go(anna), 401); assert.equal(await go(ben), 200)
   s.kill(); assert.ok(await wait(async () => await up(port) === 0)); await wait(() => !fs.readdirSync(path.join(home, 'run')).length)
