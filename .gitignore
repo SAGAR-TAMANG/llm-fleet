@@ -5,3 +5,4 @@ __pycache__/
 config.json
 secrets.json
 keys.json
+film/*.mp4
