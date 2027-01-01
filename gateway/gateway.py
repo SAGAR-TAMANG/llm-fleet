@@ -20,6 +20,7 @@ TAILSCALE = next((p for p in (shutil.which("tailscale"), r"C:\Program Files\Tail
                   "/Applications/Tailscale.app/Contents/MacOS/Tailscale") if p and os.path.exists(p)), None)
 ALLOWED = {("GET", "/v1/models"), ("POST", "/v1/chat/completions"), ("POST", "/v1/completions"),
            ("POST", "/v1/messages"), ("POST", "/v1/messages/count_tokens")}
+ANY = "llm-fleet"   # model name that always means the model being shared, so apps keep working when it changes
 MAX_BODY, MAX_WAITING, MAX_PER_KEY, KEEPALIVE = 20_000_000, 8, 3, 10
 
 
@@ -48,6 +49,15 @@ def who(key):
         if hmac.compare_digest(h, v["sha256"]):
             found = name
     return found
+
+
+def ask_model(path):
+    c = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=10)
+    try:
+        c.request("GET", path)
+        return json.loads(c.getresponse().read())
+    finally:
+        c.close()
 
 
 turn, state, waiting = threading.Lock(), threading.Lock(), {}
@@ -106,6 +116,13 @@ class H(BaseHTTPRequestHandler):
                     assert isinstance(req, dict)
                 except Exception:
                     return self.fail(400, "The request is not valid JSON.")
+                if req.get("model") == ANY:     # engines may refuse a name they do not know
+                    try:
+                        req["model"] = ask_model("/v1/models")["data"][0]["id"]
+                    except Exception:
+                        self.note(name, 503, t0)
+                        return self.fail(503, "The model is not running.")
+                    body = json.dumps(req).encode()
                 st = self.forward(name, path, body, bool(req.get("stream")))
             self.note(name, st, t0)
         except (Gone, ConnectionError, TimeoutError):
@@ -115,23 +132,19 @@ class H(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = go
 
     def models(self):
-        def get(p):
-            c = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=10)
-            c.request("GET", p)
-            return json.loads(c.getresponse().read())
         try:
-            data = get("/v1/models")["data"]
+            data = ask_model("/v1/models")["data"]
             ids, ctx = [m["id"] for m in data], data[0].get("context_length")
             if not ctx:
                 try:
-                    p = get("/props")
+                    p = ask_model("/props")
                     ctx = p.get("n_ctx") or p.get("default_generation_settings", {}).get("n_ctx")
                 except Exception:
                     pass
         except Exception:
             self.fail(503, "The model is not running.")
             return 503
-        self.reply(200, {"object": "list", "data": [{"id": i, "object": "model", "created": 0, "owned_by": "local", "context_length": ctx} for i in ids]})
+        self.reply(200, {"object": "list", "data": [{"id": i, "object": "model", "created": 0, "owned_by": "local", "context_length": ctx} for i in ids + [ANY] * (ANY not in ids)]})
         return 200
 
     def forward(self, name, path, body, stream):

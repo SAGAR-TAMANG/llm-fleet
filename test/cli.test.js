@@ -83,6 +83,9 @@ test('the key checker lets in only valid keys', async t => {
   const go = (p, k, o = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...o, headers: { authorization: `Bearer ${k}` } })
   assert.deepEqual((await (await go('/v1/models', key)).json()).data[0].context_length, 4096)
   assert.equal((await go('/v1/chat/completions', key, { method: 'POST', body: '{}' })).status, 200)
+  const say = async model => { const r = await go('/v1/chat/completions', key, { method: 'POST', body: JSON.stringify({ model, messages: [{ role: 'user', content: 'é' }] }) }); return [r.status, (await r.json()).model] }
+  assert.deepEqual((await (await go('/v1/models', key)).json()).data.map(x => x.id), ['m', 'llm-fleet'])
+  assert.deepEqual(await say('llm-fleet'), [200, 'm']); assert.deepEqual(await say('m'), [200, 'm']); assert.equal((await say('other'))[0], 404)
   assert.equal((await go('/props', key)).status, 404); assert.equal((await go('/v1/models', 'sk-wrong')).status, 401)
   py('remove', 'me'); assert.equal((await go('/v1/models', key)).status, 401)
   g.stdin.end(); assert.ok(await wait(async () => await up(port) === 0, 6000), 'goes offline when its starter disappears')

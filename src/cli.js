@@ -247,7 +247,7 @@ async function share(cfg, model, flags, rest, on) {
   if (!r) fail(`It went offline again. Log: ${log}`)
   const { file, ...state } = r
   write(file, { ...state, url })
-  console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}: ${url}/v1   (model name: ${(await info(localUrl(server))).id})\nTake it offline with: llm-fleet stop`)
+  console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}: ${url}/v1   \nModel name for apps: llm-fleet   (always the model you are sharing, now ${(await info(localUrl(server))).id})\nTake it offline with: llm-fleet stop`)
 }
 
 // ---- commands ----

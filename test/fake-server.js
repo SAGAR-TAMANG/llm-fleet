@@ -9,5 +9,9 @@ http.createServer((q, r) => {
   if (q.url === '/v1/models') return send(200, { data: [{ id: name }] })
   if (q.url === '/props') return send(200, { default_generation_settings: { n_ctx: 4096 } })
   if (q.url === '/health') return send(200, {})
-  q.resume(); send(200, { choices: [{ message: { content: 'hi' } }] })
+  let body = ''
+  q.on('data', d => { body += d }).on('end', () => {
+    const { model = name } = JSON.parse(body || '{}')       // strict about names, as some engines are
+    send(model === name ? 200 : 404, { model, choices: [{ message: { content: 'hi' } }] })
+  })
 }).listen(Number(port), '127.0.0.1')

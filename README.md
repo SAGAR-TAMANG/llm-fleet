@@ -93,7 +93,7 @@ llm-fleet key add anna                # shown once; give it to Anna
 llm-fleet share big --desktop         # add --private for only your own Tailscale devices
 ```
 
-A key works for every model you share, from any of your computers. Apps need the address it prints, ending in `/v1`, and the key. Someone who also has `llm-fleet` can use it with Claude Code:
+A key works for every model you share, from any of your computers. Apps need the address it prints, ending in `/v1`, the key, and the model name `llm-fleet`. That name always means the model you are sharing, so nothing has to change in the app when you share another one from the same computer. The model's real name works too. Someone who also has `llm-fleet` can use it with Claude Code:
 
 ```bash
 llm-fleet computer add friend --url https://your-address.ts.net
