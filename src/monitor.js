@@ -60,7 +60,7 @@ export function day(lines, { width, height, now = Date.now() }) {
   return [
     line('legend', ...['reading', 'writing', ...(sum.busy ? ['busy'] : []), 'idle'].flatMap(k => ['  ', swatch(k), ` ${k} ${long(sum[k])}`]), dim(`   ${Math.round(100 * (total - sum.idle) / (total || 1))}% busy`)),
     line('gap1', ' '), ...rows, line('marks', dim(`  ${marks}`)), line('gap2', ' '),
-    line('note', dim(`  Each column is ${size / 6e4 >= 60 ? 'one hour' : `${size / 6e4} minutes`}. Blank means not recorded: not running, or this computer was asleep.`)),
+    line('note', dim(`  Each column is ${size / 6e4 >= 60 ? 'one hour' : `${size / 6e4} minutes`}. Blank means not recorded, for example because it was not running.`)),
   ]
 }
 /** Who used the shared model in the last 24 hours, most first. */
