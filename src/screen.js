@@ -5,15 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { Box, Text, render, useApp, useInput, useStdout } from 'ink'
 import { keys, running, secrets } from './config.js'
+import { ago, clean, clock, here, label, short } from './text.js'
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'llm-fleet.js')
-const here = process.platform === 'darwin' ? 'this Mac' : 'this computer'
-const label = c => c === 'local' ? here : c
-// logs and answers can hold anything, so nothing in them may control the terminal
-const clean = s => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[^\P{C}\n]/gu, '')
-const short = n => n >= 1000 ? `${Math.round(n / 1000)}K` : String(n)
-const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
-const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 /** One line per model, and one per shared address of someone else. */
 export function rows(cfg, runs) {
@@ -31,10 +25,12 @@ export function rows(cfg, runs) {
 /** What has to stop before this model can start there. */
 export const inTheWay = (runs, computer, port) => runs.filter(r => r.kind !== 'share' && (r.computer === computer || r.port === port))
 
+const KEYS = [['↑ ↓', 'choose a model'], ['← →', 'choose the computer, if it is on several'], ['enter', 'start or stop it'], ['s', 'share it, or take it offline'], ['c', 'open Claude Code with it'],
+  ['l', 'its log'], ['m', 'the live monitor'], ['q or esc', 'leave; everything keeps running']]
 function Screen({ cfg, tools, leave }) {
   const { exit } = useApp(), { stdout } = useStdout()
   const [, tick] = useState(0), [at, setAt] = useState(() => Math.max(0, rows(cfg, running()).findIndex(r => r.places.some(c => r.at[c]?.run)))), [place, setPlace] = useState({}), [panel, setPanel] = useState(null)
-  const [busy, setBusy] = useState(null), [note, setNote] = useState(null), [log, setLog] = useState(false)
+  const [busy, setBusy] = useState(null), [note, setNote] = useState(null), [log, setLog] = useState(false), [help, setHelp] = useState(false)
   const facts = useRef({}), child = useRef(null)
 
   const runs = running(), list = rows(cfg, runs), row = list[Math.min(at, list.length - 1)]
@@ -96,6 +92,7 @@ function Screen({ cfg, tools, leave }) {
     const quit = key.ctrl && input === 'c'
     if (busy) { if ((quit || key.escape) && child.current) { child.current.kill('SIGINT'); setBusy(b => b && { ...b, what: 'Cancelling' }) } return }
     if (quit) return exit()
+    if (help) return setHelp(false)
     if (log) { if (key.escape || input === 'l' || input === 'q') setLog(false); return }
     const up = key.upArrow || input === 'k', down = key.downArrow || input === 'j'
     if (panel) {
@@ -114,6 +111,8 @@ function Screen({ cfg, tools, leave }) {
     else if (input === 's') sharing()
     else if (input === 'c') open()
     else if (input === 'l' && !row.remote) setLog(true)
+    else if (input === 'm') { leave.monitor = true; exit() }
+    else if (input === '?') setHelp(true)
     else if (input === 'q' || key.escape) exit()
   })
 
@@ -127,7 +126,9 @@ function Screen({ cfg, tools, leave }) {
     if (!f) return ['yellow', 'starting or not answering']
     return ['green', [`${ago(run.started)}`, f.ctx && `${short(f.ctx)} context`, share && (share.private ? 'shared with my devices' : `public, ${people} key${people === 1 ? '' : 's'}`)].filter(Boolean).join(', ')]
   }
-  const keysHint = (...k) => h(Text, { dimColor: true, wrap: 'truncate-end' }, k.filter(Boolean).join('   '))
+  const keysHint = (...k) => h(Box, { flexWrap: 'wrap', columnGap: 3 }, ...k.filter(Boolean).map(t => h(Text, { key: t, dimColor: true }, t)))
+
+  if (help) return h(Box, { flexDirection: 'column', paddingX: 1 }, h(Text, { bold: true }, 'Keys'), ...KEYS.map(([k, t]) => h(Text, { key: k }, `  ${k.padEnd(11)}${t}`)), h(Text, { dimColor: true }, '\nPress any key to go back.'))
 
   if (log) {
     const text = tools.tail(tools.logFile(where(row), row.model), Math.max(5, (stdout.rows || 24) - 6))
@@ -151,15 +152,19 @@ function Screen({ cfg, tools, leave }) {
     note && !busy && !panel ? h(Box, { marginBottom: 1 }, h(Text, { color: note.bad ? 'red' : 'green' }, note.text)) : null,
     panel ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, { bold: true }, panel.title), ...panel.options.map(([t], i) => h(Text, { key: i, color: i === panel.at ? 'cyan' : undefined }, `${i === panel.at ? '❯' : ' '} ${t}`))) : null,
     busy ? keysHint(busy.fixed ? 'please wait' : 'esc cancel') : panel ? keysHint('↑↓ choose', 'enter confirm', 'esc back')
-      : row.remote ? keysHint('↑↓ choose', 'c Claude Code', 'q quit')
-      : keysHint('↑↓ model', row.places.length > 1 && '←→ computer', `enter ${run ? 'stop' : 'start'}`, `s ${share ? 'unshare' : 'share'}`, run && 'c Claude Code', 'l log', 'q quit'))
+      : row.remote ? keysHint('↑↓ choose', 'c Claude Code', 'm monitor', 'q quit')
+      : keysHint('↑↓ model', row.places.length > 1 && '←→ computer', `enter ${run ? 'stop' : 'start'}`, `s ${share ? 'unshare' : 'share'}`, run && 'c Claude Code', 'l log', 'm monitor', '? keys', 'q quit'))
 }
 
 /** Shows the screen until you leave it, then does what you chose on the way out. */
 export async function screen(cfg, tools) {
-  const leave = {}
-  const app = render(h(Screen, { cfg, tools, leave }), { exitOnCtrlC: false })
-  await app.waitUntilExit()
+  let leave
+  do {
+    leave = {}
+    const app = render(h(Screen, { cfg, tools, leave }), { exitOnCtrlC: false })
+    await app.waitUntilExit()
+    if (leave.monitor) await tools.monitor()
+  } while (leave.monitor)
   process.stdin.destroy()          // else this program keeps taking keys meant for what opens next
   if (leave.next) await leave.next()
 }

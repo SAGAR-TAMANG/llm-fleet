@@ -11,7 +11,7 @@ import { inTheWay, rows } from '../src/screen.js'
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
 const up = async p => { try { return (await fetch(`http://127.0.0.1:${p}/v1/models`)).status } catch { return 0 } }
-const ENTER = '\r', ESC = '\x1b', DOWN = '\x1b[B', RIGHT = '\x1b[C'
+const TAB = '\t', ENTER = '\r', ESC = '\x1b', DOWN = '\x1b[B', RIGHT = '\x1b[C'
 async function setup(models) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'llm screen ')), a = await freePort(), b = await freePort()
   // Ink draws only once on build servers, so the test hides that it runs on one
@@ -40,9 +40,9 @@ test('start, switch to another model, and stop, all after a question', async t =
   const { a, b, cli, screen } = await setup(two); t.after(() => cli('stop'))
   let r = await screen([['enter start', ENTER], ['4K context', DOWN], ['❯ ○ two', ENTER], ['one is running on', ESC], ['❯ ○ two', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(a), 200, 'goes on after the screen is closed'); assert.equal(await up(b), 0, 'esc changes nothing')
-  r = await screen([['4K context', DOWN], ['❯ ○ two', ENTER], ['one is running on', ENTER], ['● two', 'q']])
+  r = await screen([['4K context', DOWN], ['❯ ○ two', ENTER], ['one is running on', ENTER], ['enter stop', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(a), 0); assert.equal(await up(b), 200)
-  r = await screen([['❯ ● two', ENTER], ['Stop two on', ENTER], ['Stopped.', 'q']])
+  r = await screen([['❯ ● two', ENTER], ['Stop two on', ENTER], ['enter start', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(b), 0)
 })
 test('errors, the log, and cancelling a start', async t => {
@@ -57,7 +57,7 @@ test('sharing asks who may use it, private first, and needs a key', async t => {
 })
 test('the arrow keys choose the computer', async t => {
   const { cli, screen } = await setup((entry, a, b) => ({ computers: { local: {}, second: {} }, models: { one: { on: { local: entry('one', a), second: entry('one', b) } } } })); t.after(() => cli('stop'))
-  const r = await screen([['←→ computer', RIGHT], ['one', ENTER], ['one is running on second', 'q']])
+  const r = await screen([['←→ computer', RIGHT], ['one', ENTER], ['enter stop', 'q']])
   assert.equal(r.code, 0, r.out)
   assert.match(cli('status').stdout, /one on second: running/)
 })
@@ -84,4 +84,15 @@ test('taking a shared model offline ends the sharing and keeps the model', async
   assert.equal(await up(port), 401, 'shared, and asks for a key')
   const r = await screen([['public, 1 key', 's'], ['Take one offline?', ESC], ['public, 1 key', 's'], ['Take one offline?', ENTER], ['one is offline. It still runs', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(port), 0); assert.equal(await up(a), 200)
+})
+test('the monitor shows speed, context and computers, and the screen leads there and back', async t => {
+  const { cli, screen } = await setup((entry, a) => ({ computers: { friend: { url: 'http://127.0.0.1:9' } }, models: { one: { on: { local: entry('one', a) } } } })); t.after(() => cli('stop'))
+  cli('start', 'one')
+  const r = await screen([['m monitor', 'm'], [' GB', ''], ['tok/s', TAB], ['tab requests', '?'], ['Press any key', ' '], ['tab requests', 'p'], ['PAUSED', 'q'], ['enter stop', 'q']])
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /one +this (Mac|computer) +writing +(4|5)\d tok\/s/); assert.match(r.out, /1K of 4K context/); assert.match(r.out, /friend +not reachable/); assert.match(r.out, /this (Mac|computer) +CPU +\d+% +memory [█░]+ [\d.]+ of [\d.]+ GB/)
+  const m = JSON.parse(cli('monitor', '--json').stdout), [one] = m.models
+  assert.equal(one.state, 'writing'); assert.ok(one.speed > 35 && one.speed < 65, String(one.speed)); assert.equal(one.context, 4096); assert.equal(one.shared, null)
+  assert.deepEqual(m.computers.map(c => [c.name, c.online]).sort(), [['friend', false], ['local', true]])
+  const { cpu, memory } = m.computers.find(c => c.name === 'local'); assert.ok(cpu >= 0 && cpu <= 100); assert.ok(memory.used > 1e8 && memory.used < memory.total)
 })

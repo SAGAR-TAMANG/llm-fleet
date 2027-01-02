@@ -9,6 +9,8 @@ http.createServer((q, r) => {
   if (q.url === '/v1/models') return send(200, { data: [{ id: name }] })
   if (q.url === '/props') return send(200, { default_generation_settings: { n_ctx: 4096 } })
   if (q.url === '/health') return send(200, {})
+  // always writing, 50 tokens a second, as llama.cpp reports it
+  if (q.url === '/slots') return send(200, [{ id: 0, n_ctx: 4096, is_processing: true, id_task: 1, n_prompt_tokens: 1024, next_token: [{ n_decoded: Math.floor((Date.now() - t0) / 20) + 1 }] }])
   let body = ''
   q.on('data', d => { body += d }).on('end', () => {
     const { model = name } = JSON.parse(body || '{}')       // strict about names, as some engines are
