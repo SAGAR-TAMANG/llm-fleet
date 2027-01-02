@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 process.env.LLM_FLEET_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'llm history '))
 const { historyFile, parts, readHistory, record } = await import('../src/history.js')
-const { people } = await import('../src/monitor.js')
+const { day, people } = await import('../src/monitor.js')
 const { fromSlots, fromStrata, work } = await import('../src/samples.js')
 
 test('reading, writing and idle are told apart', () => {
@@ -33,4 +33,21 @@ test('24 hours are cut into equal parts, and unknown is not idle', () => {
 test('people are counted from the access log, without strangers and old lines', () => {
   const now = new Date(2027, 0, 2, 20, 0).getTime(), l = (time, who, p = '/v1/chat/completions') => `${time} ${who} POST '${p}' 200 1.5s`
   assert.deepEqual(people([l('2027-01-01 19:00:00', 'anna'), l('2027-01-02 19:00:00', 'anna'), l('2027-01-02 19:00:01', 'ben', '/v1/messages'), l('2027-01-02 19:00:02', 'ben'), l('2027-01-02 19:00:03', '-'), l('2027-01-02 19:00:03', 'ben', '/v1/models')], now), [['ben', 2], ['anna', 1]])
+})
+test('engines that say nothing are hardly asked, and files of unused models go', async () => {
+  const old = historyFile('local', 'unused'), fresh = historyFile('local', 'fresh'); fs.mkdirSync(path.dirname(old), { recursive: true })
+  for (const f of [old, fresh]) fs.writeFileSync(f, '{"t":1,"idle":60}\n')
+  fs.utimesSync(old, new Date(), new Date(Date.now() - 3 * 864e5))
+  let silent = 0, talking = 0
+  const a = record('local', 'silent', 1, { every: 10, ask: async () => { silent++; return { kind: 'other' } } }), b = record('local', 'talking', 1, { every: 10, ask: async () => { talking++; return { work: 'writing' } } })
+  assert.ok(!fs.existsSync(old)); assert.ok(fs.existsSync(fresh))
+  await new Promise(ok => setTimeout(ok, 600)); a(); b()
+  assert.ok(silent >= 2 && silent <= 7, String(silent)); assert.ok(talking > 2 * silent, String(talking))
+})
+test('the times under the 24 hours never touch', () => {
+  const text = e => typeof e === 'string' ? e : [e?.props?.children].flat(9).map(x => x ? text(x) : '').join('')
+  for (const width of [30, 44, 60, 120]) {
+    const marks = text(day([{ t: Date.now(), idle: 60 }], { width, height: 2 }).find(l => l.key === 'marks')).trim()
+    assert.match(marks, /^\d+:\d+(\s?[ap]\.?m\.?)?(\s+\d+:\d+(\s?[ap]\.?m\.?)?)+\s+now$/i, marks)
+  }
 })

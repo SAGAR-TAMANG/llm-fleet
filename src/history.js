@@ -12,10 +12,17 @@ export function readHistory(file, since = 0) {
   try { text = fs.readFileSync(file, 'utf8') } catch { return [] }
   return text.split('\n').flatMap(l => { try { const x = JSON.parse(l); return x.t >= since ? [x] : [] } catch { return [] } })
 }
-/** Looks at a running model every few seconds and writes one line a minute. Returns a function that ends it. */
-export function record(computer, model, port, { every = 5000, flush = 60000, ask = before => engine(`http://127.0.0.1:${port}`, before) } = {}) {
+/** Deletes the files of models that have not run for two days. */
+function tidy() {
+  const dir = path.join(DATA_DIR, 'history')
+  try { for (const f of fs.readdirSync(dir)) if (Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > KEEP) fs.rmSync(path.join(dir, f), { force: true }) } catch {}
+}
+/** Looks at a running model now and then, and writes one line a minute. Returns a function that ends it.
+ *  Engines may log every question, so it asks less often when a model has been idle for five minutes, and hardly at all
+ *  when the engine does not say what it is doing. */
+export function record(computer, model, port, { every = 10000, flush = 60000, ask = before => engine(`http://127.0.0.1:${port}`, before) } = {}) {
   const file = historyFile(computer, model)
-  let before, asking = false, count = {}, from = Date.now(), cleaned = 0
+  let before, count = {}, from = Date.now(), cleaned = 0, wait = every, idle = 0, timer, over = false
   const save = () => {
     const t = from, some = Object.keys(count).length, line = `${JSON.stringify({ t, ...count })}\n`
     count = {}; from = Date.now()
@@ -23,7 +30,7 @@ export function record(computer, model, port, { every = 5000, flush = 60000, ask
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
       if (from - cleaned > 36e5) {          // once an hour, without the lines that are too old
-        cleaned = from
+        cleaned = from; tidy()
         fs.writeFileSync(`${file}.tmp`, readHistory(file, from - KEEP).map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
         fs.renameSync(`${file}.tmp`, file)
       }
@@ -31,15 +38,22 @@ export function record(computer, model, port, { every = 5000, flush = 60000, ask
     } catch {}          // a full disk must not stop the model
   }
   const look = async () => {
-    if (Date.now() - from > flush + 4 * every) { count = {}; from = Date.now() }          // this computer slept
-    if (!asking) {
-      asking = true
-      try { const e = await ask(before); before = e; if (e.work) count[e.work] = (count[e.work] || 0) + every / 1000 } catch {} finally { asking = false }
-    }
+    if (Date.now() - from > flush + 2 * wait + 4 * every) { count = {}; from = Date.now() }          // this computer slept
+    const passed = Math.min(wait, 3 * every) / 1000
+    try {
+      const e = await ask(before)
+      if (over) return
+      before = e
+      if (e.work) count[e.work] = (count[e.work] || 0) + passed
+      idle = e.work === 'idle' ? idle + passed : 0
+      wait = !e.work ? Math.min(2 * wait, 60 * every) : idle >= 300 ? 3 * every : every
+    } catch { wait = every }          // still starting, or out of reach
+    if (over) return
     if (Date.now() - from >= flush) save()
+    timer = setTimeout(look, wait)
   }
-  const timer = setInterval(look, every)
-  return () => { clearInterval(timer); save() }
+  tidy(); timer = setTimeout(look, wait)
+  return () => { over = true; clearTimeout(timer); save() }
 }
 /** The last 24 hours in equal parts, oldest first. A part without any record is undefined, which is not the same as idle. */
 export function parts(lines, n, now = Date.now()) {

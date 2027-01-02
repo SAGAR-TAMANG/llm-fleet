@@ -55,7 +55,8 @@ export function day(lines, { width, height, now = Date.now() }) {
     if (plain()) return [TIME[at(low + 3)][1]]
     return end >= 8 ? ['█', TIME[first][0]] : ['▁▂▃▄▅▆▇'[end - 1], TIME[first][0], TIME[at(low + end)][0]]
   })))
-  const marks = Array.from({ length: 4 }, (_, i) => clock(start + i * 216e5).padEnd(n / 4)).join('').slice(0, n - 4) + ' now'
+  const times = n / 4 > clock(start).length ? 4 : 2          // fewer in a narrow window, so that they do not touch
+  const marks = Array.from({ length: times }, (_, i) => clock(start + i * 864e5 / times).padEnd(n / times)).join('').slice(0, n - 4) + ' now'
   return [
     line('legend', ...['reading', 'writing', ...(sum.busy ? ['busy'] : []), 'idle'].flatMap(k => ['  ', swatch(k), ` ${k} ${long(sum[k])}`]), dim(`   ${Math.round(100 * (total - sum.idle) / (total || 1))}% busy`)),
     line('gap1', ' '), ...rows, line('marks', dim(`  ${marks}`)), line('gap2', ' '),

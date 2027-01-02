@@ -154,11 +154,11 @@ Requests  |  Log of big
   18:12:40  anna            chat              ok     32.8s
 ```
 
-It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. The bar called "Last minute" shows when the model was reading, writing or idle. `h` shows the same for the last 24 hours. For that, llm-fleet saves how many seconds went to each, once a minute, on your own computer, and deletes it after two days. Time while your computer sleeps is not recorded. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
+It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. The bar called "Last minute" shows when the model was reading, writing or idle. `h` shows the same for the last 24 hours. For that, llm-fleet saves how many seconds went to each, once a minute, on your own computer. Whenever a model runs, it deletes what is older than two days. Time while your computer sleeps is not recorded. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
 
 ## Limits
 
-Version 0.4, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
+Version 0.5, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 
