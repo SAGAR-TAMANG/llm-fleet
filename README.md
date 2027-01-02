@@ -156,7 +156,7 @@ It only reads, and it never shows prompts. Tab switches to the model's log, `p` 
 
 ## Limits
 
-Version 0.5, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. Models that run on another computer until they are stopped are new, and were tested only with a stand-in model. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
+Version 0.6, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. Models that run on another computer until they are stopped are new, and were tested with a stand-in model on that desktop, but not yet shared from it. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 

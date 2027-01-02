@@ -5,7 +5,7 @@ export const STEPS = [
   { id: 'a', at: 0, name: 'Start', cmd: 'llm-fleet start qwen4 --desktop', text: 'The model starts on the computer with the graphics card.' },
   { id: 'b', at: 9, name: 'Use', cmd: 'llm-fleet code', text: 'It answers on your laptop as if it ran there.' },
   { id: 'c', at: 14, name: 'Share', cmd: 'llm-fleet share qwen4 --desktop', text: 'A friend with a key can use it too. Nobody else gets in.' },
-  { id: 'd', at: 20.2, name: 'Leave', cmd: '', text: 'Close the laptop, and within about 90 seconds everything stops.' },
+  { id: 'd', at: 20.2, name: 'Leave', cmd: '', text: 'Close the laptop. The desktop keeps answering until you stop it.' },
 ]
 export const stepAt = t => STEPS.findLastIndex(s => t >= s.at)
 
@@ -65,12 +65,12 @@ function signal(path, L, from, to, { reach, fade, beats, tokens, t }) {
 
 // ---- state at time t ----
 function state(t) {
-  const shut = ramp(t, 20.8, 22), off = ramp(t, 23.4, 24.8), back = ramp(t, 26, 27)
+  const shut = ramp(t, 20.8, 22), off = ramp(t, 25.8, 26.8), back = ramp(t, 26, 27)
   return {
     t, typed: clamp((t - 2.3) / 1.9), sent: ramp(t, 4.6, 6.6), model: ramp(t, 6.6, 8.6) * (1 - off),
     answer: clamp((t - 10) / 3.6), using: t > 9.6 && t < 14.2, line: 1 - ramp(t, 21.6, 22.6),
-    share: ramp(t, 15, 17.6), door: ramp(t, 15.7, 16.5) * (1 - off), friend: t > 17.6 && t < 23.2, friendLine: 1 - off,
-    friendText: clamp((t - 18) / 2.2) * (1 - off), lid: 1 - shut + back, spin: t, alive: t > 6.8 && t < 21,
+    share: ramp(t, 15, 17.6), door: ramp(t, 15.7, 16.5) * (1 - off), friend: t > 17.6 && t < 25.6, friendLine: 1 - off,
+    friendText: clamp(t < 22.4 ? (t - 18) / 2.2 : (t - 22.4) / 2.8) * (1 - off), lid: 1 - shut + back, spin: t, alive: t > 6.8 && t < 21,
   }
 }
 

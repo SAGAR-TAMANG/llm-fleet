@@ -15,12 +15,12 @@ Promise.all(['italic 20px "STIX Two Text"', '20px "STIX Two Text"', '20px "Commi
 const Film = ({ theme }) => {
   const { fps, width, height } = useVideoConfig(), t = useCurrentFrame() / fps, strip = height * 0.145
   const i = stepAt(t), s = STEPS[i], k = Math.min(1, (t - s.at) / 0.35, ((STEPS[i + 1]?.at ?? DURATION) - t) / 0.25)
-  const quiet = Math.round(90 * Math.min(1, Math.max(0, (t - 21.4) / 2)))
+  const hours = Math.ceil(8 * Math.min(1, Math.max(0, (t - 21.8) / 3)))
   return <AbsoluteFill style={{ ...INK[theme], background: 'var(--paper)', color: 'var(--ink)' }}>
     <svg className="fig" width={width} height={height - strip} viewBox={camera(t, width / (height - strip)).join(' ')} style={{ '--hair': '1.5px' }} dangerouslySetInnerHTML={{ __html: frame(t) }} />
     <div style={{ height: strip, margin: '0 44px', borderTop: '1.5px solid var(--ink)', display: 'flex', alignItems: 'center', gap: 22, fontFamily: '"STIX Two Text"', fontSize: 29, opacity: Math.max(0, i === 0 ? Math.min(1, ((STEPS[1].at - t) / 0.25)) : k) }}>
       <span>({s.id})</span><span style={{ flex: 1 }}>{s.text}</span>
-      <span style={{ fontFamily: '"Commit Mono"', fontSize: 22, color: s.cmd ? 'var(--ink)' : 'var(--signal)' }}>{s.cmd || (t > 21.4 ? `silent for ${quiet} s` : '')}</span>
+      <span style={{ fontFamily: '"Commit Mono"', fontSize: 22, color: s.cmd ? 'var(--ink)' : 'var(--signal)' }}>{s.cmd || (hours ? `laptop asleep for ${hours} h` : '')}</span>
     </div>
   </AbsoluteFill>
 }

@@ -4,7 +4,7 @@ import { DURATION, STEPS, camera, frame, stepAt } from './figure.js'
 const svg = document.getElementById('film'), pick = document.querySelector('.pick'), now = document.querySelector('.now'), play = document.querySelector('.play')
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 40rem)')
 // The best single moment of each part, shown when it is not playing.
-const REST = [8.7, 12.6, 19.2, 22.4]
+const REST = [8.7, 12.6, 19.2, 24.2]
 let t = 0, playing = !calm.matches, seen = false, last = 0, shown = -1
 
 const buttons = STEPS.map((s, i) => {
