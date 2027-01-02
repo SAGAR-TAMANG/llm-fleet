@@ -7,6 +7,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { WINDOWS, command, python, quoted } from './system.js'
+import { program } from '../src/channel.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
@@ -135,4 +136,23 @@ test('who shows who used a shared model, also live, and strangers cannot control
   assert.ok(await wait(() => /ben/.test(out))); fs.appendFileSync(log, line(50, 'cleo')); assert.ok(await wait(() => /cleo/.test(out)))
   assert.equal(out.trim().split('\n').length, 21, 'each line once')
   fs.writeFileSync(log, line(51, 'dora')); assert.ok(await wait(() => /dora/.test(out)), 'goes on after the log is emptied')
+})
+test('logs shows the end, and with -f what is added', async t => {
+  const { cli, home, env } = await setup(), log = path.join(home, 'logs', 'local__one.log')
+  assert.match(cli('logs', 'one').out, /no log yet/)
+  fs.mkdirSync(path.dirname(log)); fs.writeFileSync(log, Array.from({ length: 100 }, (_, i) => `line ${i}\n`).join(''))
+  assert.equal(cli('logs', 'one', '-n', '2').out, 'line 98\nline 99\n'); assert.equal(cli('logs', 'one').out.trim().split('\n').length, 60)
+  const p = spawn(process.execPath, [bin, 'logs', 'one', '-f', '-n', '1'], { env }); t.after(() => p.kill())
+  let out = ''; p.stdout.on('data', d => { out += d })
+  assert.ok(await wait(() => out === 'line 99\n'), out); fs.appendFileSync(log, 'h\u00e9 new\n'); assert.ok(await wait(() => out === 'line 99\nh\u00e9 new\n'), out)
+  fs.writeFileSync(log, 'again\n'); assert.ok(await wait(() => out.endsWith('new\nagain\n')), 'goes on after a restart')
+})
+test('a program gets its words exactly as typed, also through a .cmd file', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm & (x) ')), before = process.env.PATH, show = path.join(dir, 'show.cjs')
+  fs.writeFileSync(show, 'console.log(JSON.stringify(process.argv.slice(2)))')
+  fs.writeFileSync(path.join(dir, WINDOWS ? 'shown.cmd' : 'shown'), WINDOWS ? `@echo off\r\n"${process.execPath}" "%~dp0show.cjs" %*\r\n` : `#!/bin/sh\nexec '${process.execPath}' '${show}' "$@"\n`, { mode: 0o755 })
+  process.env.PATH = `${dir}${path.delimiter}${before}`; t.after(() => { process.env.PATH = before })
+  const words = ['--model', 'plain', 'two words', 'say "hi"', 'a&echo no', '%PATH%', '^caret|pipe>x<y', 'C:\\end\\', 'end\\ "q\\"', '(x);,!', ''], [file, args, how] = program('shown', words)
+  const r = spawnSync(file, args, { ...how, encoding: 'utf8', cwd: dir }); assert.deepEqual(JSON.parse(r.stdout || '0'), words, r.stderr)
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['show.cjs', WINDOWS ? 'shown.cmd' : 'shown'])
 })

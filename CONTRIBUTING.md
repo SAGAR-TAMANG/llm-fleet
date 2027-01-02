@@ -15,8 +15,9 @@ node bin/llm-fleet.js help
 ```
 
 - Few dependencies: only the two screens use packages (Ink and React), and they are loaded only when shown. Everything else uses Node's own modules, and the key checker only Python's standard library.
+- On Windows, the tests type into a terminal with two Python packages: `pip install pywinpty pyte`.
 - Tests use a stand-in server, so you need no model. Set `LLM_FLEET_HOME` to a temporary folder to try things without touching your own settings.
-- Anything that starts a process must also end it, including when the connection is lost. Changes to `src/channel.js` need a real test on the system they affect, because the automated tests do not cover SSH or Windows.
+- Anything that starts a process must also end it, including when the connection is lost. Changes to `src/channel.js` need a real test on the system they affect, because the automated tests do not cover SSH or real models.
 
 | File | What it does |
 |---|---|
