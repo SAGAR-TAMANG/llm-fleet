@@ -156,3 +156,19 @@ test('a program gets its words exactly as typed, also through a .cmd file', t =>
   const r = spawnSync(file, args, { ...how, encoding: 'utf8', cwd: dir }); assert.deepEqual(JSON.parse(r.stdout || '0'), words, r.stderr)
   assert.deepEqual(fs.readdirSync(dir).sort(), ['show.cjs', WINDOWS ? 'shown.cmd' : 'shown'])
 })
+
+test('Claude Code starts without requests that make the model forget the conversation', async t => {
+  const { home, env, cli } = await setup(); t.after(() => cli('stop'))
+  const dir = path.join(home, 'programs'), js = path.join(dir, 'claude.js'); fs.mkdirSync(dir)
+  fs.writeFileSync(js, 'console.log("GOT " + JSON.stringify({ args: process.argv.slice(2), title: process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE }))')
+  if (WINDOWS) fs.writeFileSync(path.join(dir, 'claude.cmd'), `@"${process.execPath}" "%~dp0claude.js" %*\r\n`)
+  else fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${js}' "$@"\n`, { mode: 0o755 })
+  const PATH = Object.keys(env).find(k => k.toUpperCase() === 'PATH'); env[PATH] = dir + path.delimiter + env[PATH]
+  const got = (...a) => { const r = cli('code', ...a), m = r.out.match(/GOT (.*)/); assert.ok(m, r.out); return JSON.parse(m[1]) }
+  assert.equal(cli('start', 'two').code, 0)
+  assert.deepEqual(got(), { args: ['--model', 'two-x', '--permission-mode', 'acceptEdits'], title: '1' })
+  assert.deepEqual(got('--', '--permission-mode', 'plan').args, ['--model', 'two-x', '--permission-mode', 'plan'])
+  assert.deepEqual(got('--', '--permission-mode=auto').args, ['--model', 'two-x', '--permission-mode=auto'])
+  const settings = path.join(home, 'claude', 'settings.json'); fs.writeFileSync(settings, '{"permissions":{"defaultMode":"plan"}}')
+  assert.deepEqual(got().args, ['--model', 'two-x'], 'what the settings say is kept')
+})

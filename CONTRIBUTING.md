@@ -30,6 +30,8 @@ node bin/llm-fleet.js help
 | `src/help.js` | Help for every command, and completion |
 | `src/update.js` | The daily look for a new version, and `update` |
 | `src/supervisor.js` | Background process that keeps one server running |
+| `src/manage.js` | What the key `a` opens: models, computers and keys |
+| `src/gguf.js` | Finds model files, and works out whether they fit |
 | `src/away.js` | Stays in touch with a computer that runs a model by itself |
 | `src/channel.js` | Starts and stops commands here, or over SSH on macOS, Linux and Windows |
 | `src/config.js` | Settings, keys and the list of running servers |

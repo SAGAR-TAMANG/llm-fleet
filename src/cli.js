@@ -385,6 +385,15 @@ async function askSecret(q) {
     })
   } finally { stdin.setRawMode(false); stdin.removeAllListeners('data'); stdin.pause(); stdout.write('\n') }
 }
+/** An engine usually remembers one conversation. Any other request in between makes it read the whole conversation again, which
+ *  takes a minute when it is long. In auto mode some versions of Claude Code ask the model to judge every command, so this starts
+ *  in the mode that makes edits by itself and asks before commands, unless a mode was chosen. */
+function mode(rest, dir) {
+  if (rest.some(a => /^--(permission-mode|dangerously-skip-permissions)(=|$)/.test(a))) return []
+  const files = [path.join(dir, 'settings.json'), ...['settings.json', 'settings.local.json'].map(f => path.join('.claude', f))]
+  const chosen = files.some(f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).permissions?.defaultMode } catch { return false } })
+  return chosen ? [] : ['--permission-mode', 'acceptEdits']
+}
 async function code(cfg, words, rest, on) {
   let model = words[0], url, key = 'local', own
   if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
@@ -405,9 +414,10 @@ async function code(cfg, words, rest, on) {
   if (!fs.existsSync(first)) write(first, { hasCompletedOnboarding: true, theme: 'dark' })
   const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_DEFAULT_HAIKU_MODEL: m.id,
     CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.min(16000, Math.floor(ctx / 4))),
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0' }
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
+    CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' }          // naming the session is a request of its own
   delete env.ANTHROPIC_API_KEY
-  return launch(program('claude', ['--model', m.id, ...rest]), env)
+  return launch(program('claude', ['--model', m.id, ...mode(rest, dir), ...rest]), env)
 }
 async function launch([file, args, how], env) {
   process.on('SIGINT', () => {})
@@ -565,7 +575,7 @@ async function key([cmd, name, ...more], on, json) {
 }
 async function menu(cfg) {
   const some = Object.keys(cfg.models).length || running().length || Object.values(cfg.computers).some(c => c.url)
-  if (!interactive() || !some) {
+  if (!interactive()) {
     await status(cfg)
     return console.log(some ? '\nSee "llm-fleet help" for commands.' : '\nNo models yet. See: llm-fleet help')
   }

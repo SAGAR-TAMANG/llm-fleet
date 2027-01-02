@@ -17,7 +17,8 @@ export const COMMANDS = {
     flags: [ON, ['--private', 'only for your own Tailscale devices'], ['--for 8h', 'on another computer: stop it after that time (30m, 8h, 2d)'], ['--replace', 'first stop what is running there']],
     examples: ['share', 'share big --private', 'share big --desktop --for 8h'] },
   stop: { about: 'stop a model, or everything', use: ['stop [MODEL]'], flags: [ON], examples: ['stop', 'stop big'] },
-  code: { about: 'Claude Code with the running model', use: ['code [MODEL] [-- CLAUDE FLAGS]'], flags: [ON], examples: ['code', 'code --friend', 'code big -- -p "explain this folder"'] },
+  code: { about: 'Claude Code with the running model', use: ['code [MODEL] [-- CLAUDE FLAGS]'],
+    more: 'It edits files by itself and asks before commands. For another mode, add: -- --permission-mode MODE', flags: [ON], examples: ['code', 'code --friend', 'code big -- -p "explain this folder"'] },
   logs: { about: 'what the model is doing', use: ['logs [MODEL]'], more: 'Without MODEL: the one that is running.', flags: [['-f, --follow', 'keep showing new lines'], ['-n, --lines N', 'how many lines (60)'], ON], examples: ['logs -f', 'logs big -n 200'] },
   who: { about: 'who used what you share: time, key name, result (never prompts)', use: ['who'], flags: [['-f, --follow', 'keep showing new requests'], ['-n, --lines N', 'how many requests (20)'], ['--json', 'one JSON object per line'], ON], examples: ['who', 'who -f'] },
   key: { about: 'one key per person, for everything you share', use: ['key add NAME', 'key remove NAME', 'key list'], flags: [['--json', 'with list: names and dates, never keys']], examples: ['key add anna', 'key list'] },
@@ -37,7 +38,7 @@ const columns = rows => { const w = Math.max(0, ...rows.map(r => r[0].length)); 
 export const overview = settings => `llm-fleet: run, share and use local models on any of your computers
 
 Examples
-  llm-fleet                       pick a model on an interactive screen
+  llm-fleet                       pick or add a model on an interactive screen
   llm-fleet start big --desktop   start "big" on the computer called "desktop"
   llm-fleet code                  Claude Code with the running model
   llm-fleet monitor               watch everything live
