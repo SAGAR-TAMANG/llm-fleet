@@ -1,6 +1,7 @@
 name: Tests
 on:
   push:
+    branches: ['**']          # not tags: a release makes one, and is tested itself
   pull_request:
   release:
     types: [published]
