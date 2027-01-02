@@ -14,7 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here,
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
 const ENTER = '\r', ESC = '\x1b', UP = '\x1b[A', DOWN = '\x1b[B'
 function setup(config = {}) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'llm add ')))
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'llm add ')))
   const env = Object.fromEntries(Object.entries({ ...process.env, LLM_FLEET_HOME: home, HOME: home, USERPROFILE: home, LOCALAPPDATA: home }).filter(([k]) => !/^(CI|CONTINUOUS_INTEGRATION|BUILD_|RUN_ID|CI_)/.test(k)))
   const settings = () => JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')), file = n => path.join(home, 'models', n)
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ intro: false, ...(typeof config === 'function' ? config(home) : config) }))
