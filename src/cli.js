@@ -39,6 +39,19 @@ export function parse(args, bools = []) {
   return { words, flags, rest: [] }
 }
 
+/** For "code": only a model, a computer and --helpers are for this program. All the rest goes to Claude Code as it was typed. */
+export function forClaude(args, computers) {
+  const own = [], rest = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '--') { rest.push(...args.slice(i + 1)); break }
+    if (a === '--on') own.push(a, ...args.slice(++i, i + 1))
+    else if (/^--on=/.test(a) || ['-h', '--help', '--helpers'].includes(a) || (a.startsWith('--') && computers.includes(a.slice(2)))) own.push(a)
+    else if (!rest.length && !own.some(x => !x.startsWith('-') && x !== own[own.indexOf('--on') + 1]) && NAME.test(a)) own.push(a)
+    else rest.push(a)
+  }
+  return [...own, '--', ...rest]
+}
 /** Which computer: --on NAME or --NAME, else undefined. Removes the flag. */
 function pickComputer(cfg, flags) {
   const named = Object.keys(cfg.computers).filter(n => flags[n] === true)
@@ -394,7 +407,7 @@ function mode(rest, dir) {
   const chosen = files.some(f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).permissions?.defaultMode } catch { return false } })
   return chosen ? [] : ['--permission-mode', 'acceptEdits']
 }
-async function code(cfg, words, rest, on) {
+async function code(cfg, words, rest, on, helpers) {
   let model = words[0], url, key = 'local', own
   if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
   else {
@@ -417,7 +430,11 @@ async function code(cfg, words, rest, on) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
     CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' }          // naming the session is a request of its own
   delete env.ANTHROPIC_API_KEY
-  return launch(program('claude', ['--model', m.id, ...mode(rest, dir), ...rest]), env)
+  // helper agents take turns on the one model, and each turn makes it forget the others and read everything again
+  const alone = helpers ? [] : ['--disallowedTools=Agent,Workflow']
+  await launch(program('claude', ['--model', m.id, ...mode(rest, dir), ...alone, ...rest]), env)
+  // the command Claude Code prints at its end would open it without this model
+  if (interactive() && !process.exitCode && !rest.some(a => /^(-p|--print|--version|-v)$/.test(a))) console.log(`\nTo go on with it later: llm-fleet code${on ? ` --${on}` : ''} --continue   (or --resume, to choose one)`)
 }
 async function launch([file, args, how], env) {
   process.on('SIGINT', () => {})
@@ -616,7 +633,8 @@ export async function main(args) {
   if (['help', '--help', '-h'].includes(cmd)) return console.log(COMMANDS[args[1]] ? helpFor(args[1]) : overview(CONFIG))
   if (['version', '--version', '-v', '-V'].includes(cmd)) return console.log(version())
   if (!COMMANDS[cmd]) fail(`Unknown command "${cmd}".${suggest(cmd) ? ` Did you mean "llm-fleet ${suggest(cmd)}"?` : ''} See: llm-fleet help`)
-  let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow', 'help', 'json', 'check'])
+  if (cmd === 'code') args = ['code', ...forClaude(args.slice(1), Object.keys(cfg.computers))]
+  let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow', 'help', 'json', 'check', 'helpers'])
   if (flags.help) return console.log(helpFor(cmd))
   if (cmd === 'completion') {
     if (words[0] === 'words') return console.log(candidates(cfg, rest, { running: running().filter(r => r.kind !== 'share').map(r => r.model), keys: Object.keys(keys().keys) }).join('\n'))
@@ -641,7 +659,7 @@ export async function main(args) {
       const { snapshot } = await import('./samples.js')
       return printJson(await snapshot(cfg, tools(cfg)))
     }
-    case 'code': only(); return code(cfg, words, rest, on)
+    case 'code': only('helpers'); return code(cfg, words, rest, on, flags.helpers)
     case 'key': only(words[0] === 'list' ? 'json' : ''); return key(words, on, flags.json)
     case 'computer': only('ssh', 'url', 'python', 'dir', 'json'); return computer(cfg, words, flags)
     case 'model': only('path', 'bin', 'context', 'port', 'command', 'stop', 'cwd', 'background', 'json'); return model(cfg, words, flags, on)

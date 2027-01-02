@@ -166,9 +166,13 @@ test('Claude Code starts without requests that make the model forget the convers
   const PATH = Object.keys(env).find(k => k.toUpperCase() === 'PATH'); env[PATH] = dir + path.delimiter + env[PATH]
   const got = (...a) => { const r = cli('code', ...a), m = r.out.match(/GOT (.*)/); assert.ok(m, r.out); return JSON.parse(m[1]) }
   assert.equal(cli('start', 'two').code, 0)
-  assert.deepEqual(got(), { args: ['--model', 'two-x', '--permission-mode', 'acceptEdits'], title: '1' })
-  assert.deepEqual(got('--', '--permission-mode', 'plan').args, ['--model', 'two-x', '--permission-mode', 'plan'])
-  assert.deepEqual(got('--', '--permission-mode=auto').args, ['--model', 'two-x', '--permission-mode=auto'])
+  assert.deepEqual(got(), { args: ['--model', 'two-x', '--permission-mode', 'acceptEdits', '--disallowedTools=Agent,Workflow'], title: '1' })
+  assert.deepEqual(got('--', '--permission-mode', 'plan').args, ['--model', 'two-x', '--disallowedTools=Agent,Workflow', '--permission-mode', 'plan'])
+  assert.deepEqual(got('--', '--permission-mode=auto').args, ['--model', 'two-x', '--disallowedTools=Agent,Workflow', '--permission-mode=auto'])
   const settings = path.join(home, 'claude', 'settings.json'); fs.writeFileSync(settings, '{"permissions":{"defaultMode":"plan"}}')
-  assert.deepEqual(got().args, ['--model', 'two-x'], 'what the settings say is kept')
+  assert.deepEqual(got().args, ['--model', 'two-x', '--disallowedTools=Agent,Workflow'], 'what the settings say is kept')
+  const start = ['--model', 'two-x', '--disallowedTools=Agent,Workflow'], id = '3da08e1a-50d1-450e-af9f-80994df8da3d'
+  for (const typed of [['--resume'], ['--resume', id], ['-c'], ['-p', 'explain this folder'], ['explain this folder'], ['--add-dir', '../x', '--', '--helpers']]) assert.deepEqual(got(...typed).args, [...start, ...typed.filter(x => x !== '--')])
+  assert.deepEqual(got('two', '--resume', id, '--on', 'local').args, [...start, '--resume', id]); assert.deepEqual(got('--local', 'two', '-p', 'hi').args, [...start, '-p', 'hi'])
+  assert.deepEqual(got('--helpers').args, ['--model', 'two-x'], 'helpers only when asked for')
 })
