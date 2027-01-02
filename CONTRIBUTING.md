@@ -22,6 +22,7 @@ node bin/llm-fleet.js help
 |---|---|
 | `src/cli.js` | Commands |
 | `src/screen.js` | The interactive screen; it runs the same commands you can type |
+| `src/logo.js` | The name in large letters, and its short intro |
 | `src/monitor.js` | The live monitor; it only reads |
 | `src/samples.js` | Live numbers from engines and computers, also for `--json` |
 | `src/help.js` | Help for every command, and completion |

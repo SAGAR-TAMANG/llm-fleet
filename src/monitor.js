@@ -37,7 +37,7 @@ export function computerLines(name, c, width) {
       dim(['', g.degrees !== undefined && `${g.degrees}°C`, g.watts !== undefined && `${Math.round(g.watts)} W`, clean(g.name)].filter(x => x !== false).join('   ')))),
   ]
 }
-const KEYS = [['↑ ↓', 'choose a model'], ['tab', 'switch between requests and the log'], ['p', 'pause, to read or copy something'], ['?', 'these keys'], ['q or esc', 'leave; everything keeps running']]
+const KEYS = [['↑ ↓', 'choose a model'], ['tab', 'switch between requests and the log'], ['p', 'pause, to read or copy something'], ['?', 'these shortcuts'], ['q or esc', 'leave; everything keeps running']]
 
 function Monitor({ cfg, tools }) {
   const { exit } = useApp(), { stdout } = useStdout()
@@ -65,7 +65,7 @@ function Monitor({ cfg, tools }) {
   })
   const rows = (stdout.rows || 24) - 1, columns = stdout.columns || 80          // a frame as high as the window would make it jump
   const frame = (...body) => h(Box, { flexDirection: 'column', height: rows, overflow: 'hidden' }, ...body)
-  if (help) return frame(title('Keys'), ...KEYS.map(([k, t]) => line(k, `  ${pad(k, 11)}${t}`)), dim(' '), dim('Speed is in tokens per second. "last" is the speed of the last answer.'), dim('Press any key to go back.'))
+  if (help) return frame(title('Shortcuts'), ...KEYS.map(([k, t]) => line(k, `  ${pad(k, 11)}${t}`)), dim(' '), dim('Speed is in tokens per second. "last" is the speed of the last answer.'), dim('Press any key to go back.'))
 
   const name = Math.max(6, ...now.models.map(m => m.model.length)) + 2, place = Math.max(6, ...now.models.map(m => label(m.computer).length)) + 2
   const wide = Math.max(0, Math.min(40, columns - name - place - 39)), width = Math.max(...Object.keys(now.computers).map(c => label(c).length), 6) + 2
@@ -88,7 +88,7 @@ function Monitor({ cfg, tools }) {
     ...(room > 0 ? [h(Text, { key: 'pane' }, h(Text, { bold: pane === 'requests', color: pane === 'requests' ? 'cyan' : undefined, dimColor: pane !== 'requests' }, 'Requests'), dim('  |  '), h(Text, { bold: pane === 'log', color: pane === 'log' ? 'cyan' : undefined, dimColor: pane !== 'log' }, model ? `Log of ${model.model}` : 'Log')),
       ...(text.length ? text.slice(-room).map((l, i) => line(`t${i}`, `  ${l}`)) : [line('empty', dim(`  ${empty}`))])] : []),
     h(Box, { key: 'gap', flexGrow: 1 }),
-    line('keys', dim([now.models.length > 1 && '↑↓ model', `tab ${pane === 'log' ? 'requests' : 'log'}`, `p ${paused ? 'go on' : 'pause'}`, '? keys', 'q quit'].filter(Boolean).join('   '))))
+    line('keys', dim([now.models.length > 1 && '↑↓ model', `tab ${pane === 'log' ? 'requests' : 'log'}`, `p ${paused ? 'go on' : 'pause'}`, '? shortcuts', 'q quit'].filter(Boolean).join('   '))))
 }
 
 /** Uses the terminal's second screen, so what was there before comes back afterwards. */

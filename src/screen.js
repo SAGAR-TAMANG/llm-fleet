@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { Box, Text, render, useApp, useInput, useStdout } from 'ink'
 import { keys, running, secrets } from './config.js'
+import { HEIGHT, Logo } from './logo.js'
 import { ago, clean, clock, here, label, short } from './text.js'
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'llm-fleet.js')
@@ -30,7 +31,7 @@ const KEYS = [['↑ ↓', 'choose a model'], ['← →', 'choose the computer, i
 function Screen({ cfg, tools, leave }) {
   const { exit } = useApp(), { stdout } = useStdout()
   const [, tick] = useState(0), [at, setAt] = useState(() => Math.max(0, rows(cfg, running()).findIndex(r => r.places.some(c => r.at[c]?.run)))), [place, setPlace] = useState({}), [panel, setPanel] = useState(null)
-  const [busy, setBusy] = useState(null), [note, setNote] = useState(null), [log, setLog] = useState(false), [help, setHelp] = useState(false)
+  const [busy, setBusy] = useState(null), [note, setNote] = useState(null), [log, setLog] = useState(false), [help, setHelp] = useState(false), [away, setAway] = useState(false), [still, setStill] = useState(!leave.first)
   const facts = useRef({}), child = useRef(null)
 
   const runs = running(), list = rows(cfg, runs), row = list[Math.min(at, list.length - 1)]
@@ -47,6 +48,8 @@ function Screen({ cfg, tools, leave }) {
     look(); const t = setInterval(look, 1000)
     return () => { stop = true; clearInterval(t) }
   }, [])
+
+  useEffect(() => { if (away) exit() }, [away])          // first drawn empty, so that no old copy stays above the next one
 
   const act = (what, args) => {
     setPanel(null); setNote(null); setBusy({ what, since: Date.now(), out: '' })
@@ -89,6 +92,7 @@ function Screen({ cfg, tools, leave }) {
   }
 
   useInput((input, key) => {
+    setStill(true)          // a key ends the intro, and still does what it always does
     const quit = key.ctrl && input === 'c'
     if (busy) { if ((quit || key.escape) && child.current) { child.current.kill('SIGINT'); setBusy(b => b && { ...b, what: 'Cancelling' }) } return }
     if (quit) return exit()
@@ -111,7 +115,7 @@ function Screen({ cfg, tools, leave }) {
     else if (input === 's') sharing()
     else if (input === 'c') open()
     else if (input === 'l' && !row.remote) setLog(true)
-    else if (input === 'm') { leave.monitor = true; exit() }
+    else if (input === 'm') { leave.monitor = true; setAway(true) }
     else if (input === '?') setHelp(true)
     else if (input === 'q' || key.escape) exit()
   })
@@ -128,16 +132,18 @@ function Screen({ cfg, tools, leave }) {
   }
   const keysHint = (...k) => h(Box, { flexWrap: 'wrap', columnGap: 3 }, ...k.filter(Boolean).map(t => h(Text, { key: t, dimColor: true }, t)))
 
-  if (help) return h(Box, { flexDirection: 'column', paddingX: 1 }, h(Text, { bold: true }, 'Keys'), ...KEYS.map(([k, t]) => h(Text, { key: k }, `  ${k.padEnd(11)}${t}`)), h(Text, { dimColor: true }, '\nPress any key to go back.'))
+  if (away) return null
+  if (help) return h(Box, { flexDirection: 'column', paddingX: 1 }, h(Text, { bold: true }, 'Shortcuts'), ...KEYS.map(([k, t]) => h(Text, { key: k }, `  ${k.padEnd(11)}${t}`)), h(Text, { dimColor: true }, '\nPress any key to go back.'))
 
   if (log) {
     const text = tools.tail(tools.logFile(where(row), row.model), Math.max(5, (stdout.rows || 24) - 6))
     return h(Box, { flexDirection: 'column', paddingX: 1 }, h(Text, { bold: true }, `Log of ${row.model} on ${label(where(row))}`),
       h(Box, { flexDirection: 'column', marginY: 1 }, ...(clean(text) || 'There is no log yet.').split('\n').map((l, i) => h(Text, { key: i, wrap: 'truncate-end' }, l || ' '))), keysHint('esc back'))
   }
-  const room = Math.max(3, (stdout.rows || 24) - 12), sel = list.indexOf(row), from = Math.max(0, Math.min(sel - Math.floor(room / 2), list.length - room))
+  const logo = cfg.intro !== false && (stdout.rows || 24) >= 20 && (stdout.columns || 80) >= 50
+  const room = Math.max(3, (stdout.rows || 24) - 12 - (logo ? HEIGHT : 0)), sel = list.indexOf(row), from = Math.max(0, Math.min(sel - Math.floor(room / 2), list.length - room))
   const url = run?.kind === 'away' ? run.url : share?.url
-  return h(Box, { flexDirection: 'column', paddingX: 1 },
+  return h(Box, { flexDirection: 'column', paddingX: 1 }, logo ? h(Logo, { still, version: tools.version }) : null,
     h(Box, { flexDirection: 'column', marginBottom: 1 }, ...list.slice(from, from + room).map(r => {
       const on = r === row, [color, text] = state(r), idle = color === 'gray'
       return h(Text, { key: r.id, wrap: 'truncate-end' },
@@ -153,17 +159,17 @@ function Screen({ cfg, tools, leave }) {
     panel ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, { bold: true }, panel.title), ...panel.options.map(([t], i) => h(Text, { key: i, color: i === panel.at ? 'cyan' : undefined }, `${i === panel.at ? '❯' : ' '} ${t}`))) : null,
     busy ? keysHint(busy.fixed ? 'please wait' : 'esc cancel') : panel ? keysHint('↑↓ choose', 'enter confirm', 'esc back')
       : row.remote ? keysHint('↑↓ choose', 'c Claude Code', 'm monitor', 'q quit')
-      : keysHint('↑↓ model', row.places.length > 1 && '←→ computer', `enter ${run ? 'stop' : 'start'}`, `s ${share ? 'unshare' : 'share'}`, run && 'c Claude Code', 'l log', 'm monitor', '? keys', 'q quit'))
+      : keysHint('↑↓ model', row.places.length > 1 && '←→ computer', `enter ${run ? 'stop' : 'start'}`, `s ${share ? 'unshare' : 'share'}`, run && 'c Claude Code', 'l log', 'm monitor', '? shortcuts', 'q quit'))
 }
 
 /** Shows the screen until you leave it, then does what you chose on the way out. */
 export async function screen(cfg, tools) {
-  let leave
+  let leave, first = true
   do {
-    leave = {}
+    leave = { first }; first = false
     const app = render(h(Screen, { cfg, tools, leave }), { exitOnCtrlC: false })
     await app.waitUntilExit()
-    if (leave.monitor) await tools.monitor()
+    if (leave.monitor) { process.stdout.write('\x1b[1A'); await tools.monitor() }          // back over the empty line that leaving adds
   } while (leave.monitor)
   process.stdin.destroy()          // else this program keeps taking keys meant for what opens next
   if (leave.next) await leave.next()

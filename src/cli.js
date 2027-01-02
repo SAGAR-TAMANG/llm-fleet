@@ -523,7 +523,8 @@ async function drawing(file) {
   process.env.NODE_ENV = 'production'
   try { return await import(file) } finally { if (before === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = before }
 }
-const tools = cfg => ({ info, logFile, tail, accessLog: name => inDir(cfg.computers[name], 'access.log') })
+const version = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version
+const tools = cfg => ({ version: version(), info, logFile, tail, accessLog: name => inDir(cfg.computers[name], 'access.log') })
 async function monitor(cfg, json) {
   const { snapshot } = await import('./samples.js')
   if (json) return printJson(await snapshot(cfg, tools(cfg), true))
@@ -547,7 +548,7 @@ export async function main(args) {
   const cmd = args[0], cfg = load()
   if (!cmd) { await revive(); return menu(cfg) }
   if (['help', '--help', '-h'].includes(cmd)) return console.log(COMMANDS[args[1]] ? helpFor(args[1]) : overview(CONFIG))
-  if (['version', '--version', '-v', '-V'].includes(cmd)) return console.log(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version)
+  if (['version', '--version', '-v', '-V'].includes(cmd)) return console.log(version())
   if (!COMMANDS[cmd]) fail(`Unknown command "${cmd}".${suggest(cmd) ? ` Did you mean "llm-fleet ${suggest(cmd)}"?` : ''} See: llm-fleet help`)
   let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow', 'help', 'json'])
   if (flags.help) return console.log(helpFor(cmd))

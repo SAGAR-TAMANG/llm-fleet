@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parse } from '../src/cli.js'
 import { COMMANDS, helpFor } from '../src/help.js'
+import { ART, pieces } from '../src/logo.js'
 import { clean, near } from '../src/text.js'
 import { fromSlots, fromSplash, fromStrata, machine } from '../src/samples.js'
 
@@ -73,4 +74,8 @@ test('what a computer says about itself, also when parts are missing', () => {
   assert.deepEqual(m.gpus[1], { name: 'Apple M6', busy: 30, degrees: undefined, watts: undefined }); assert.equal(m.gpus[2].busy, undefined)
   assert.deepEqual(machine(''), { online: true, gpus: [] })
   assert.equal(clean('a\u001b[2Jb\u0007\u009bc'), 'abc')
+})
+test('the intro writes the name from left to right and ends complete', () => {
+  assert.equal(new Set(ART.map(r => r.length)).size, 1); const text = p => pieces(ART[0], p).map(x => x[0]).join('')
+  assert.equal(text(0), ''); assert.ok(text(.5).length > 10 && text(.5).length < ART[0].length); assert.equal(text(1), ART[0])
 })
