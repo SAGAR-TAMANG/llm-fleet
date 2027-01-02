@@ -58,11 +58,11 @@ const pickFile = (cfg, ui, computer) => ui.work(`Looking for model files on ${la
 const pickContext = (cfg, ui, computer, pc, file) => ui.work(`Reading ${last(file.path)}`, () => look(cfg, computer, file.path), s => {
   const bytes = file.size || s.size, all = [8192, 16384, 32768, 65536, 131072, 262144].filter(c => !s.longest || c <= s.longest)
   if (!all.length) all.push(s.longest)
-  const options = all.map(c => [c, need(bytes, c, s.perToken) + Math.min(c, s.window) * s.perTokenNear]), good = options.filter(([c, b]) => c <= 32768 && fits(b, pc)[0] === 'good')
+  const options = all.map(c => [c, need(bytes, c, s.perToken) + Math.min(c, s.window) * s.perTokenNear]), same = options.filter(([c, b]) => c <= 32768 && fits(b, pc)[1] === fits(options[0][1], pc)[1])          // more, as long as it costs nothing
   ui.choose(`How much should ${last(file.path)} remember?`, options.map(([c, b]) => {
     const [kind, text] = fits(b, pc)
     return [`${`${Math.round(c / 1024)}K tokens`.padEnd(13)} about ${size(b).padStart(7)}  `, () => engine(cfg, ui, computer, pc, file, c), { tail: text, color: COLOR[kind] }]
-  }), { at: good.length ? options.indexOf(good.at(-1)) : 0, text: `This is the longest conversation it can follow, and it costs memory. 32K tokens are about 25,000 words; for Claude Code take 32K or more. Nothing is refused: what does not fit in the graphics card goes to normal memory, and "probably too big" may not start, or be very slow.${s.perToken ? '' : ' This file does not say how much, so it may need more than shown.'}` })
+  }), { at: Math.max(0, options.indexOf(same.at(-1))), text: `This is the longest conversation it can follow, and it costs memory. 32K tokens are about 25,000 words; for Claude Code take 32K or more. Nothing is refused: what does not fit in the graphics card goes to normal memory, and "probably too big" may not start, or be very slow.${s.perToken ? '' : ' This file does not say how much, so it may need more than shown.'}` })
 })
 const engine = (cfg, ui, computer, pc, file, context) => {
   if (pc.bin) return nameIt(cfg, ui, computer, file, context, pc.bin)
