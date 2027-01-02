@@ -16,13 +16,13 @@ test('reading, writing and idle are told apart', () => {
   assert.equal(work(fromStrata({ live: { state: 'idle' } })), 'idle'); assert.equal(work(fromSlots([{ id: 0, is_processing: false }])), 'idle')
   assert.equal(work({ kind: 'splash', busy: 1 }), 'busy'); assert.equal(work({ kind: 'other' }), undefined)
 })
-test('a count is saved regularly, and old lines go', async () => {
-  const file = historyFile('local', 'm'); fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, `{"t":${Date.now() - 3 * 864e5},"idle":60}\n{"t":${Date.now() - 36e5},"idle":60}\nbroken`)
+test('a count is saved regularly, and old lines stay', async () => {
+  const file = historyFile('local', 'm'); fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, `{"t":${Date.now() - 3 * 864e5},"idle":60}\n{"t":${Date.now() - 36e5},"idle":60}\nbroken\n`)
   const says = ['reading', 'reading', 'writing', undefined]; let n = 0
   const end = record('local', 'm', 1, { every: 20, flush: 1e6, ask: async () => { if (n === 4) throw new Error('away'); return { work: says[n++] } } })
   await new Promise(ok => setTimeout(ok, 400)); end()
-  const l = readHistory(file); assert.equal(l.length, 2, JSON.stringify(l)); assert.equal(l[0].idle, 60)
-  assert.ok(Math.abs(l[1].reading - .04) < 1e-9); assert.ok(Math.abs(l[1].writing - .02) < 1e-9); assert.equal(l[1].idle, undefined)
+  const l = readHistory(file); assert.equal(l.length, 3, JSON.stringify(l)); assert.equal(l[0].idle, 60)
+  assert.ok(Math.abs(l[2].reading - .04) < 1e-9); assert.ok(Math.abs(l[2].writing - .02) < 1e-9); assert.equal(l[2].idle, undefined); assert.equal(readHistory(file, Date.now() - 864e5).length, 2)
   const other = record('local', 'quiet', 1, { every: 20, ask: async () => ({}) }); await new Promise(ok => setTimeout(ok, 60)); other(); assert.ok(!fs.existsSync(historyFile('local', 'quiet')), 'nothing known, nothing written')
 })
 test('24 hours are cut into equal parts, and unknown is not idle', () => {
@@ -34,13 +34,9 @@ test('people are counted from the access log, without strangers and old lines', 
   const now = new Date(2027, 0, 2, 20, 0).getTime(), l = (time, who, p = '/v1/chat/completions') => `${time} ${who} POST '${p}' 200 1.5s`
   assert.deepEqual(people([l('2027-01-01 19:00:00', 'anna'), l('2027-01-02 19:00:00', 'anna'), l('2027-01-02 19:00:01', 'ben', '/v1/messages'), l('2027-01-02 19:00:02', 'ben'), l('2027-01-02 19:00:03', '-'), l('2027-01-02 19:00:03', 'ben', '/v1/models')], now), [['ben', 2], ['anna', 1]])
 })
-test('engines that say nothing are hardly asked, and files of unused models go', async () => {
-  const old = historyFile('local', 'unused'), fresh = historyFile('local', 'fresh'); fs.mkdirSync(path.dirname(old), { recursive: true })
-  for (const f of [old, fresh]) fs.writeFileSync(f, '{"t":1,"idle":60}\n')
-  fs.utimesSync(old, new Date(), new Date(Date.now() - 3 * 864e5))
+test('engines that say nothing are hardly asked', async () => {
   let silent = 0, talking = 0
   const a = record('local', 'silent', 1, { every: 10, ask: async () => { silent++; return { kind: 'other' } } }), b = record('local', 'talking', 1, { every: 10, ask: async () => { talking++; return { work: 'writing' } } })
-  assert.ok(!fs.existsSync(old)); assert.ok(fs.existsSync(fresh))
   await new Promise(ok => setTimeout(ok, 600)); a(); b()
   assert.ok(silent >= 2 && silent <= 7, String(silent)); assert.ok(talking > 2 * silent, String(talking))
 })
