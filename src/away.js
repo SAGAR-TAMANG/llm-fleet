@@ -6,6 +6,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { RUN_DIR, keys, read, write } from './config.js'
 import { argv } from './channel.js'
+import { record as history } from './history.js'
 
 const entry = process.argv[2], job = read(entry, null)
 if (!job) process.exit(0)
@@ -64,4 +65,5 @@ setInterval(() => {
   if (!stopSent && fs.existsSync(`${entry}.stop`)) { stopSent = true; child.stdin.write('stop\n') }
 }, 500)
 setInterval(() => child?.stdin.write('beat\n'), 5000)
+history(job.computer, job.model, job.port)          // only while this computer can reach it
 connect()

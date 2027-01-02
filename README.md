@@ -142,8 +142,10 @@ eval "$(llm-fleet completion zsh)"
 ```
 $ llm-fleet monitor
 Models
-  ● big     desktop  writing             96 tok/s      ▂▅▇▇▆▇▇█▇▇
+  ● big     desktop  writing             96 tok/s
     ██░░░░░░░░ 33K of 205K context   413 written   public, 2 keys   up 3 h 52 min
+Last minute   ░ reading 40%   █ writing 45%   □ idle 15%   writes 94 tok/s
+  ░░░░░░░░░░░░░░▆▇▇█▇▇▆▇▇▇█▇▇□□□□□□□□□░░░░░░░░░░▅▇▇▆▇▇█▇▇▆▇▇▇█
 Computers
   ● this Mac  CPU  11%   memory ████░░░░░░ 6.2 of 16.0 GB
   ● desktop   CPU  55%   memory ██████████ 15.2 of 15.9 GB
@@ -152,7 +154,7 @@ Requests  |  Log of big
   18:12:40  anna            chat              ok     32.8s
 ```
 
-It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
+It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. The bar called "Last minute" shows when the model was reading, writing or idle. `h` shows the same for the last 24 hours. For that, llm-fleet saves how many seconds went to each, once a minute, on your own computer, and deletes it after two days. Time while your computer sleeps is not recorded. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
 
 ## Limits
 

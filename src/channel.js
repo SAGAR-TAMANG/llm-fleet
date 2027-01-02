@@ -115,7 +115,7 @@ foreach ($line in $input) {
   $s = New-Object IO.FileStream((Resolve-Path -LiteralPath $f).ProviderPath, 'Open', 'Read', 'ReadWrite,Delete')
   try {
     $first = $n -lt 0
-    if ($first) { $n = [Math]::Max(0, $s.Length - 65536) } elseif ($s.Length -lt $n) { $n = 0 }
+    if ($first) { $n = [Math]::Max(0, $s.Length - ${Math.max(65536, lines * 200)}) } elseif ($s.Length -lt $n) { $n = 0 }
     $null = $s.Seek($n, 'Begin'); $b = New-Object byte[] ($s.Length - $n); $got = $s.Read($b, 0, $b.Length); $n += $got
   } finally { $s.Dispose() }
   if ($first) { $t = [Text.Encoding]::UTF8.GetString($b, 0, $got).TrimEnd() -split "\`n"; $b = [Text.Encoding]::UTF8.GetBytes((($t | Select-Object -Last ${lines}) -join "\`n") + "\`n"); $got = $b.Length }
