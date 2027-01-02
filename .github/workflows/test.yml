@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+      - run: npm ci
       - run: npm test > test.log 2>&1 || { cat test.log; exit 1; }
       - name: Show what failed on the summary page
         if: failure()

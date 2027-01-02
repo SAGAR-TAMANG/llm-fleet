@@ -112,22 +112,48 @@ With `--for`, the other computer runs the model, the address and the key checker
 
 | Command | What it does |
 |---|---|
-| `llm-fleet` | Menu |
+| `llm-fleet` | Interactive screen: pick a model with the arrow keys, then start, stop, share, read its log or open Claude Code |
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
-| `llm-fleet share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
+| `llm-fleet share [MODEL] [--private]` | Give it an address, for anyone with a key or only your own devices |
 | `llm-fleet share MODEL --for 8h` | The same, run by the other computer alone, so you can close yours |
 | `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
-| `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
-| `llm-fleet who [--follow]` | Who used what you share: time, key name and result |
+| `llm-fleet monitor` | Everything live on one screen: speed, context, graphics cards, memory, requests and the log |
+| `llm-fleet status`, `logs [-f]`, `stop` | See what is running, and stop it |
+| `llm-fleet who [-f]` | Who used what you share: time, key name and result |
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
 | `llm-fleet doctor` | Check every computer |
 
-Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`.
+Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`. `share` and `logs` without a name use the model that is running. `llm-fleet COMMAND -h` explains a command with examples.
+
+**For scripts.** `status`, `monitor`, `who` and the lists take `--json`. Errors go to the error output, and a failed command ends with a code other than 0. Colours disappear with `--no-color` or `NO_COLOR=1`.
+
+**Tab completion** knows your models, computers and their settings. For zsh, add this to `~/.zshrc`, below `compinit`; `llm-fleet completion -h` has bash and fish.
+
+```bash
+eval "$(llm-fleet completion zsh)"
+```
+
+## Watch it work
+
+```
+$ llm-fleet monitor
+Models
+  ● big     desktop  writing             96 tok/s      ▂▅▇▇▆▇▇█▇▇
+    ██░░░░░░░░ 33K of 205K context   413 written   public, 2 keys   up 3 h 52 min
+Computers
+  ● this Mac  CPU  11%   memory ████░░░░░░ 6.2 of 16.0 GB
+  ● desktop   CPU  55%   memory ██████████ 15.2 of 15.9 GB
+              GPU  99%   memory ██████████ 11.6 of 12.0 GB   67°C   149 W   NVIDIA GeForce RTX 3060
+Requests  |  Log of big
+  18:12:40  anna            chat              ok     32.8s
+```
+
+It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
 
 ## Limits
 
-Version 0.1, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. You cannot type the commands on Windows yet.
+Version 0.2, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. You cannot type the commands on Windows yet.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 

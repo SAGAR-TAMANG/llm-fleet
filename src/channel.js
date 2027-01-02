@@ -104,8 +104,36 @@ foreach ($line in $input) {
   $out.Write($b, 0, $got); $out.Flush()
 }
 [Environment]::Exit(0)`
-  if (!computer.ssh) return ['bash', ['-c', unix]]
-  return ['ssh', [...SSH, '--', computer.ssh, isWin(computer) ? powershell(windows) : `bash -c ${sq(unix)}`]]
+  return script(computer, unix, windows)
+}
+const script = (c, unix, windows) => c.ssh ? ['ssh', [...SSH, '--', c.ssh, isWin(c) ? powershell(windows) : `bash -c ${sq(unix)}`]] : ['bash', ['-c', unix]]
+/** Words that print one line about the computer each time a line arrives on standard input. See machine() in samples.js. */
+export function gauge(computer) {
+  const ask = 'nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader,nounits'
+  const unix = `a=0; b=0; cpu() { read -r _ u n s i w q f t _ < /proc/stat; x=$((u+n+s+q+f+t)); y=$((x+i+w)); }
+while read -r _; do
+  o=; if [ -r /proc/stat ]; then
+    [ $b -eq 0 ] && { cpu; a=$x; b=$y; sleep 0.3; }          # busy since the last look, so the first time look twice
+    cpu; [ $y -gt $b ] && o="cpu=$((100*(x-a)/(y-b)))"; a=$x; b=$y
+    o="$o|mem=$(awk '/^MemTotal/{t=$2} /^MemAvailable/{v=$2} END{printf "%.0f,%.0f",(t-v)*1024,t*1024}' /proc/meminfo)"
+  else
+    c=$(sysctl -n hw.ncpu); m=$(sysctl -n hw.memsize); v=$(memory_pressure -Q | sed -n 's/.*percentage: *\\([0-9]*\\)%.*/\\1/p')
+    o="cpu=$(LC_ALL=C ps -A -o %cpu= | awk -v c=$c '{s+=$1} END{s/=c; printf "%.0f",(s>100?100:s)}')|mem=$((m/100*(100-\${v:-0}))),$m"
+    g=$(ioreg -r -d 1 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\\([0-9]*\\).*/\\1/p' | head -1)
+    [ -n "$g" ] && o="$o|gpu=$(sysctl -n machdep.cpu.brand_string),$g"
+  fi
+  if command -v nvidia-smi >/dev/null 2>&1; then while read -r l; do [ -n "$l" ] && o="$o|gpu=$l"; done <<< "$(${ask} 2>/dev/null)"; fi
+  echo "$o"
+done; exit 0`
+  const windows = `$c = $null; try { $c = New-Object Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total'); [void]$c.NextValue() } catch {}
+foreach ($line in $input) {
+  $o = Get-CimInstance Win32_OperatingSystem; $t = [int64]$o.TotalVisibleMemorySize * 1024; $p = @("mem=$($t - [int64]$o.FreePhysicalMemory * 1024),$t")
+  try { $p += "cpu=$([math]::Round($c.NextValue()))" } catch {}
+  try { foreach ($g in @(${ask} 2>$null)) { if ($g) { $p += "gpu=$g" } } } catch {}
+  [Console]::Out.WriteLine($p -join '|'); [Console]::Out.Flush()
+}
+[Environment]::Exit(0)`
+  return script(computer, unix, windows)
 }
 /** Works out which system an SSH computer runs. */
 export function detectOs(ssh) {
