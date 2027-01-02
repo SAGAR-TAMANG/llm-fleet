@@ -1,5 +1,6 @@
 """Runs a command in a real terminal and types into it. usage: terminal.py '[["text to wait for", "keys"], ...]' COMMAND...
-Prints everything that was shown, without colours. Fails if a text does not appear in 20 seconds."""
+Prints everything that was shown, without colours. Fails if a text does not appear in 20 seconds.
+"A>>B" waits for A and then B after it: what a program said, and then the hint that shows it takes keys again."""
 import fcntl, json, os, pty, re, select, struct, sys, termios, time
 steps, command = json.loads(sys.argv[1]), sys.argv[2:]
 pid, fd = pty.fork()
@@ -19,7 +20,7 @@ def more(wait):
     return True
 for text, typed in steps:
     end = time.time() + 20
-    while text not in plain(seen):
+    while not re.search('.*?'.join(map(re.escape, text.split('>>'))), plain(seen), re.S):
         if not more(.1) or time.time() > end:
             print(plain(everything)); print(f'NEVER SHOWN: {text}'); os.kill(pid, 9); sys.exit(1)
     time.sleep(.15)

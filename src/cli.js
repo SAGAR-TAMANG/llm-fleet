@@ -5,8 +5,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
-import { argv, copyTo, detectOs, run, wrapped } from './channel.js'
+import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, askToEnd, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
+import { argv, copyTo, detectOs, isWin, program, run, shell, wrapped } from './channel.js'
 import { who } from './who.js'
 import { COMMANDS, candidates, completion, helpFor, overview, suggest } from './help.js'
 import { interactive, maybe } from './text.js'
@@ -103,14 +103,14 @@ function supervise(job) {
   fs.writeFileSync(job.log, '', { mode: 0o600 })
   const file = path.join(DATA_DIR, `job-${crypto.randomUUID()}`)
   write(file, job)
-  const p = spawn(process.execPath, [path.join(HERE, 'supervisor.js'), file], { detached: true, stdio: 'ignore' })
+  const p = spawn(process.execPath, [path.join(HERE, 'supervisor.js'), file], { detached: true, stdio: 'ignore', windowsHide: true })
   p.unref()
   return p
 }
 async function end(r, quiet) {
   if (r.kind === 'away') return endAway(r, quiet)
   if (!quiet) console.log(r.kind === 'share' ? `Taking ${r.model} offline...` : `Stopping ${r.model} on ${r.computer}...`)
-  try { process.kill(r.pid, 'SIGTERM') } catch {}
+  askToEnd(r)
   for (let i = 0; i < 175; i++) { if (!running().some(x => x.pid === r.pid)) return confirm(r); await sleep(200) }
   fail(`${r.model} on ${r.computer} did not stop within 35 seconds (process ${r.pid}).`)
 }
@@ -122,7 +122,7 @@ function confirm(r) {
 async function until(p, log, seconds, check, what) {
   let cancelled = false, dead = false
   const onInt = () => { cancelled = true }
-  process.on('SIGINT', onInt); process.on('SIGTERM', onInt); p.on('exit', () => { dead = true })
+  process.on('SIGINT', onInt); process.on('SIGTERM', onInt); process.on('message', onInt); p.on('exit', () => { dead = true })
   const bar = process.stdout.isTTY
   try {
     for (const t0 = Date.now(); ;) {
@@ -142,7 +142,7 @@ async function until(p, log, seconds, check, what) {
       }
       await sleep(700)
     }
-  } finally { if (bar) process.stdout.write('\r\x1b[K'); process.off('SIGINT', onInt); process.off('SIGTERM', onInt) }
+  } finally { if (bar) process.stdout.write('\r\x1b[K'); process.off('SIGINT', onInt); process.off('SIGTERM', onInt); process.off('message', onInt) }
 }
 
 const startFlags = cfg => ['private', 'replace', 'alongside', ...Object.keys(cfg.computers)]
@@ -166,7 +166,7 @@ async function start(cfg, model, flags, rest, on) {
   }
   if (await portBusy(entry.port)) fail(`Port ${entry.port} on this computer is in use by something this program did not start.`)
   const log = logFile(computer, model)
-  const spec = { command: [command, extraArgs(rest, target.os === 'windows')].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
+  const spec = { command: [command, extraArgs(rest, isWin(target))].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
   const p = supervise({ kind: 'server', computer, model, port: entry.port, target, spec, log })
   let got
   await until(p, log, entry.timeout || 300, async () => {
@@ -197,7 +197,7 @@ async function stopServer(r) {
 
 // ---- sharing ----
 function shareDir(c) { return c.dir || (c.ssh ? '.llm-fleet' : path.join(DATA_DIR, 'share')) }
-const inDir = (c, f) => shareDir(c) + (c.os === 'windows' && shareDir(c).includes('\\') ? '\\' : '/') + f
+const inDir = (c, f) => shareDir(c) + (isWin(c) && shareDir(c).includes('\\') ? '\\' : '/') + f
 /** Words that run the key checker on a computer, after making sure it has the current version. */
 function gateway(name, c) {
   const hash = crypto.createHash('sha256').update(fs.readFileSync(GATEWAY)).digest('hex')
@@ -215,11 +215,11 @@ function gateway(name, c) {
     }
     write(mark, { ...done, [name]: id })
   }
-  return [c.python || (c.os === 'windows' ? 'python' : 'python3'), '-u', inDir(c, 'gateway.py')]
+  return [c.python || (isWin(c) ? 'python' : 'python3'), '-u', inDir(c, 'gateway.py')]
 }
 const when = t => new Date(t).toLocaleString([], { hour: '2-digit', minute: '2-digit', ...(t - Date.now() > 72e6 ? { weekday: 'short' } : {}) })
 const needKey = () => { if (!Object.keys(keys().keys).length) fail('Nobody has a key yet, so nobody could use it. Make one first: llm-fleet key add NAME') }
-const stayInTouch = entry => { const p = spawn(process.execPath, [path.join(HERE, 'away.js'), entry], { detached: true, stdio: 'ignore' }); p.unref(); return p }
+const stayInTouch = entry => { const p = spawn(process.execPath, [path.join(HERE, 'away.js'), entry], { detached: true, stdio: 'ignore', windowsHide: true }); p.unref(); return p }
 /** Gets back in touch with computers that share by themselves, for example after this one restarted. */
 async function revive() {
   let files = []
@@ -238,11 +238,11 @@ async function shareAway(cfg, model, { for: time, private: mine, replace, alongs
   needKey()
   const { command, stop } = fill(entry, settings), words = gateway(computer, c)
   await makeRoom(computer, entry.port, replace)
-  const spec = { command: [command, extraArgs(rest, c.os === 'windows')].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
+  const spec = { command: [command, extraArgs(rest, isWin(c))].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
   const id = crypto.randomUUID(), timeout = entry.timeout || 300
   const job = { id, model, engine: wrapped(c, spec), modelPort: entry.port, sharePort: c.sharePort || 8099, mode: mine ? '--tailnet' : '--funnel', seconds, timeout, keys: keys().keys }
   const ascii = JSON.stringify(job).replace(/[\u007f-\uffff]/g, x => `\\u${x.charCodeAt(0).toString(16).padStart(4, '0')}`)
-  const r = spawnSync(...argv(c, [...words, 'launch']), { encoding: 'utf8', input: ascii + '\n', timeout: 40000 })
+  const r = spawnSync(...argv(c, [...words, 'launch']), { encoding: 'utf8', input: ascii + '\n', timeout: 40000, windowsHide: true })
   if (r.status !== 0) fail(`${computer} could not start it (it needs Python 3):\n${(r.stderr || r.stdout || '').trim()}`)
   const log = logFile(computer, model), file = path.join(AWAY_DIR, `${computer}.json`)
   fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '', { mode: 0o600 })
@@ -282,7 +282,7 @@ async function share(cfg, model, flags, rest, on) {
   if (old && old.model === model && !flags.replace) return console.log(`${model} is already shared at ${old.url || 'its address'}`)
   needKey()
   const words = gateway(computer, c)
-  const works = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000 })
+  const works = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000, windowsHide: true })
   if (works.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(works.stderr || works.stdout || '').trim()}`)
   const server = await start(cfg, model, flags, rest, on)
   for (const r of running()) if (r.kind === 'share' && r.computer === computer) await end(r)
@@ -364,7 +364,7 @@ async function code(cfg, words, rest, on) {
   const m = await info(url, key, 15000).catch(e => fail(e.status === 401 ? 'The key was refused.' : `No answer from ${url}.`))
   if (own) {          // a model can bring its own way to open it, for example one with stricter rules
     console.log(`Opening ${m.id} with its own command: ${own}`)
-    return launch('/bin/sh', ['-c', [own, extraArgs(rest)].filter(Boolean).join(' ')], { ...process.env, LLM_FLEET_URL: url, LLM_FLEET_MODEL: m.id })
+    return launch(shell([own, extraArgs(rest, process.platform === 'win32')].filter(Boolean).join(' ')), { ...process.env, LLM_FLEET_URL: url, LLM_FLEET_MODEL: m.id })
   }
   const ctx = m.ctx || 32768, dir = cfg.claudeDir || path.join(DATA_DIR, 'claude')
   console.log(`Claude Code with ${m.id} at ${url} (${ctx.toLocaleString('en-US')} tokens of context)`)
@@ -374,11 +374,11 @@ async function code(cfg, words, rest, on) {
     CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.min(16000, Math.floor(ctx / 4))),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0' }
   delete env.ANTHROPIC_API_KEY
-  return launch('claude', ['--model', m.id, ...rest], env)
+  return launch(program('claude', ['--model', m.id, ...rest]), env)
 }
-async function launch(program, args, env) {
+async function launch([file, args, how], env) {
   process.on('SIGINT', () => {})
-  const p = spawn(program, args, { stdio: 'inherit', env })
+  const p = spawn(file, args, { ...how, stdio: 'inherit', env })
   process.exitCode = await new Promise((ok, no) => { p.on('exit', c => ok(c ?? 1)); p.on('error', e => no(e.code === 'ENOENT' ? Object.assign(new Error('Claude Code is not installed on this computer.'), { expected: true }) : e)) })
 }
 const newName = (kind, n, have) => {
@@ -466,14 +466,30 @@ function model(cfg, [cmd, name], flags, on) {
 function doctor(cfg) {
   for (const [n, c] of Object.entries(cfg.computers)) {
     if (c.url) continue
-    const py = c.python || (c.os === 'windows' ? 'python' : 'python3')
+    const py = c.python || (isWin(c) ? 'python' : 'python3')
     const r = run(c, {
       unix: `echo connected; '${py}' --version 2>&1 | head -1; if [ -x "$(command -v tailscale)" ] || [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then echo "Tailscale: installed"; else echo "Tailscale: not found (needed only for sharing)"; fi; command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader; true`,
       windows: `'connected'; try { & '${py}' --version 2>&1 | % { "$_" } } catch { 'Python: not found (needed only for sharing)' }; if (Test-Path 'C:\\Program Files\\Tailscale\\tailscale.exe') { 'Tailscale: installed' } else { 'Tailscale: not found (needed only for sharing)' }; if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader }; exit 0`,
     })
     console.log(`${n}:\n${(r.ok ? r.out : `NOT REACHABLE  ${r.err}`).split('\n').map(l => '  ' + l).join('\n')}`)
   }
-  console.log(`Claude Code: ${spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout?.trim() || 'not installed'}`)
+  const [claude, args, how] = program('claude', ['--version'])
+  console.log(`Claude Code: ${spawnSync(claude, args, { ...how, encoding: 'utf8', windowsHide: true }).stdout?.trim() || 'not installed'}`)
+}
+/** The end of a log, and with `follow` whatever is added to it until Ctrl+C. */
+async function showLog(file, lines, follow) {
+  const all = fs.readFileSync(file), text = all.toString('utf8'), end = tail(file, lines)
+  let at = all.length
+  if (end) process.stdout.write(end + (text.endsWith('\n') || !follow ? '\n' : ''))
+  for (; follow; await sleep(300)) {
+    let size
+    try { size = fs.statSync(file).size } catch { continue }
+    if (size < at) at = 0          // started again
+    if (size === at) continue
+    const f = fs.openSync(file, 'r'), part = Buffer.alloc(Math.min(size - at, 1 << 20))
+    try { at += fs.readSync(f, part, 0, part.length, at) } finally { fs.closeSync(f) }
+    process.stdout.write(part)
+  }
 }
 const hasKeys = (r, id) => { try { return fs.readFileSync(r.log, 'utf8').includes(`using key list ${id}`) } catch { return false } }
 async function key([cmd, name, ...more], on, json) {
@@ -585,7 +601,7 @@ export async function main(args) {
       only('follow', 'lines')
       const f = logFile(resolve(cfg, need(), on ?? running().find(r => r.model === words[0])?.computer).computer, words[0])
       if (!fs.existsSync(f)) fail('There is no log yet.')
-      spawnSync('tail', ['-n', String(lines(60)), ...(flags.follow ? ['-f'] : []), f], { stdio: 'inherit' }); return
+      return showLog(f, lines(60), flags.follow)
     }
     case 'who': {
       only('follow', 'lines', 'json'); if (words.length) fail('Use: llm-fleet who [-f], with --on NAME for another computer.')

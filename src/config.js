@@ -19,15 +19,22 @@ export const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 // flags the program uses itself, so no computer or setting may take these names
 export const RESERVED = ['on', 'private', 'replace', 'alongside', 'help', 'version', 'ssh', 'url', 'key', 'command', 'path', 'context', 'port', 'bin', 'background', 'stop', 'cwd', 'dir', 'python', 'set', 'follow', 'for', 'lines', 'json', 'check', 'no-color']
 
+/** Windows refuses to replace or open a file in the moment another program has it open, so this tries again for a second. */
+function patient(work) {
+  for (let i = 0; ; i++) try { return work() } catch (e) {
+    if (process.platform !== 'win32' || i >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+}
 export function read(file, fallback) {
   let text
-  try { text = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code === 'ENOENT') return fallback; throw e }
+  try { text = patient(() => fs.readFileSync(file, 'utf8')) } catch (e) { if (e.code === 'ENOENT') return fallback; throw e }
   try { return JSON.parse(text) } catch (e) { fail(`${file} is not valid JSON: ${e.message}`) }
 }
 export function write(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2) + '\n', { mode: 0o600 })
-  fs.renameSync(file + '.tmp', file)
+  patient(() => fs.renameSync(file + '.tmp', file))
 }
 export function load() {
   const c = read(CONFIG, {})
@@ -45,6 +52,11 @@ export const keys = () => read(KEYS, { id: 'none', keys: {} })
 export const saveKeys = k => { const all = { id: crypto.randomUUID(), keys: k }; write(KEYS, all); return all }
 
 const alive = pid => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+/** Asks a supervisor to end. Windows has no polite signal, only an end without clean-up, so there a file says it. */
+export function askToEnd(r) {
+  if (process.platform === 'win32') return fs.writeFileSync(`${r.file}.stop`, '')
+  try { process.kill(r.pid, 'SIGTERM') } catch {}
+}
 /** Everything started by this program that is still running. */
 export function running() {
   let files = []
@@ -54,7 +66,7 @@ export function running() {
     const file = path.join(RUN_DIR, f)
     const r = read(file, null)
     if (r && alive(r.pid)) out.push({ ...r, file })
-    else fs.rmSync(file, { force: true })
+    else for (const old of [file, `${file}.stop`]) fs.rmSync(old, { force: true })
   }
   return out
 }

@@ -23,7 +23,7 @@ export function pretty(line) {
 
 export async function who(name, computer, file, { follow, lines = 20, json }) {
   const [cmd, args] = reader(computer, file, lines)
-  const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   let rest = '', err = '', any = false, timer
   child.stdin.on('error', () => {})
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')

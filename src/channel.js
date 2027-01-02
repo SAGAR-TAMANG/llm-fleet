@@ -2,14 +2,16 @@
 //
 // The command is wrapped in a small script that reads lines from standard input. The supervisor sends one every few
 // seconds. If they stop coming (Ctrl+C, crash, lost connection, sleep), the script ends the command by itself.
+import fs from 'node:fs'
+import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fail } from './config.js'
 
 const SSH = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15']
 export const sq = s => `'${String(s).replace(/'/g, `'\\''`)}'`          // quoting for sh
 const psq = s => `'${String(s).replace(/'/g, "''")}'`                    // quoting for PowerShell
-export const powershell = script =>
-  `powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${Buffer.from("$ProgressPreference='SilentlyContinue'\n" + script, 'utf16le').toString('base64')}`
+const psArgs = script => ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from("$ProgressPreference='SilentlyContinue'\n" + script, 'utf16le').toString('base64')]
+export const powershell = script => `powershell ${psArgs(script).join(' ')}`
 
 export function unixScript({ command, port, cwd, env = {}, background, stop }) {
   return [
@@ -59,15 +61,32 @@ export function windowsScript({ command, port, cwd, env = {}, background, stop }
   ].filter(Boolean).join('\n')
 }
 
-const isWin = c => c.os === 'windows'
+const WINDOWS = process.platform === 'win32'
+export const isWin = c => c.ssh ? c.os === 'windows' : WINDOWS
+/** What to start for a program installed here. On Windows many are .cmd files, which only cmd.exe can run. */
+export function program(name, args) {
+  if (!WINDOWS) return [name, args, {}]
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map(d => d.replace(/^"(.*)"$/, '$1'))
+  const file = dirs.flatMap(d => [path.join(d, `${name}.exe`), path.join(d, `${name}.cmd`)]).find(f => fs.existsSync(f))
+  if (!file || file.endsWith('.exe')) return [file || name, args, {}]
+  const caret = s => s.replace(/[()\][%!^"`<>&|;, *?]/g, '^$&')
+  // quoted for the program itself, then twice for cmd.exe: it reads the line once here and once inside the .cmd file
+  const word = a => caret(caret(`"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`))
+  return ['cmd.exe', ['/d', '/s', '/c', `"${[caret(file), ...args.map(word)].join(' ')}"`], { windowsVerbatimArguments: true }]
+}
+/** What to start for a command line written by the user. */
+export const shell = line => WINDOWS ? ['cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true }] : ['/bin/sh', ['-c', line], {}]
 /** The same wrapped command, for a program on that computer to start. */
 export const wrapped = (computer, spec) => isWin(computer) ? powershell(windowsScript(spec)) : ['bash', '-c', unixScript(spec)]
 /** Starts a server command on a computer. Its output goes to `log` (a file descriptor). */
 export function openServer(computer, spec, localPort, log) {
   const stdio = ['pipe', log, log]
+  // On Windows a program started from here dies with this one, before it could clean up, but what that program starts
+  // does not. So cmd.exe stands in between, and the script sees its input end and stops the command.
+  if (!computer.ssh && WINDOWS) return spawn('cmd.exe', ['/d', '/s', '/c', `"${powershell(windowsScript(spec))}"`], { stdio, windowsHide: true, windowsVerbatimArguments: true })
   if (!computer.ssh) return spawn('bash', ['-c', unixScript(spec)], { stdio, detached: true })
   const remote = isWin(computer) ? powershell(windowsScript(spec)) : `bash -c ${sq(unixScript(spec))}`
-  return spawn('ssh', [...SSH, '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${localPort}:127.0.0.1:${spec.port}`, '--', computer.ssh, remote], { stdio, detached: true })
+  return spawn('ssh', [...SSH, '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${localPort}:127.0.0.1:${spec.port}`, '--', computer.ssh, remote], { stdio, detached: !WINDOWS, windowsHide: true })
 }
 
 const shellWord = (c, s) => isWin(c) ? (/\s/.test(s) ? `"${s}"` : s) : sq(s)
@@ -77,8 +96,7 @@ export function argv(computer, words, extra = []) {
 }
 /** Runs a short script and returns what it printed. */
 export function run(computer, { unix, windows }) {
-  const r = !computer.ssh ? spawnSync('bash', ['-c', unix], { encoding: 'utf8', timeout: 40000 })
-    : spawnSync('ssh', [...SSH, '--', computer.ssh, isWin(computer) ? powershell(windows) : `bash -c ${sq(unix)}`], { encoding: 'utf8', timeout: 40000, input: '' })
+  const r = spawnSync(...script(computer, unix, windows), { encoding: 'utf8', timeout: 40000, input: '', windowsHide: true })
   return { ok: r.status === 0, out: (r.stdout || '').replace(/\r/g, '').trim(), err: (r.stderr || '').trim() }
 }
 /** Words that print the last lines of a file, then whatever was added each time a line arrives on standard input. */
@@ -106,7 +124,7 @@ foreach ($line in $input) {
 [Environment]::Exit(0)`
   return script(computer, unix, windows)
 }
-const script = (c, unix, windows) => c.ssh ? ['ssh', [...SSH, '--', c.ssh, isWin(c) ? powershell(windows) : `bash -c ${sq(unix)}`]] : ['bash', ['-c', unix]]
+const script = (c, unix, windows) => c.ssh ? ['ssh', [...SSH, '--', c.ssh, isWin(c) ? powershell(windows) : `bash -c ${sq(unix)}`]] : isWin(c) ? ['powershell', psArgs(windows)] : ['bash', ['-c', unix]]
 /** Words that print one line about the computer each time a line arrives on standard input. See machine() in samples.js. */
 export function gauge(computer) {
   const ask = 'nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader,nounits'
@@ -137,7 +155,7 @@ foreach ($line in $input) {
 }
 /** Works out which system an SSH computer runs. */
 export function detectOs(ssh) {
-  const go = cmd => spawnSync('ssh', [...SSH, '--', ssh, cmd], { encoding: 'utf8', timeout: 30000, input: '' })
+  const go = cmd => spawnSync('ssh', [...SSH, '--', ssh, cmd], { encoding: 'utf8', timeout: 30000, input: '', windowsHide: true })
   const a = go('uname -s')
   if (a.status === 255) fail(`Could not connect to ${ssh} over SSH without a password:\n${(a.stderr || '').trim()}`)
   const u = (a.stdout || '').trim()
@@ -147,6 +165,6 @@ export function detectOs(ssh) {
   fail(`Connected to ${ssh}, but could not tell whether it runs Windows, macOS or Linux.`)
 }
 export function copyTo(computer, from, to) {
-  const r = spawnSync('scp', ['-q', '-o', 'BatchMode=yes', '--', from, `${computer.ssh}:${to.replace(/\\/g, '/')}`], { encoding: 'utf8', timeout: 40000 })
+  const r = spawnSync('scp', ['-q', '-o', 'BatchMode=yes', '--', from, `${computer.ssh}:${to.replace(/\\/g, '/')}`], { encoding: 'utf8', timeout: 40000, windowsHide: true })
   if (r.status !== 0) fail(`Could not copy the key checker to the other computer: ${(r.stderr || '').trim()}`)
 }

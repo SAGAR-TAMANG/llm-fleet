@@ -10,11 +10,12 @@ fs.rmSync(process.argv[2])
 const log = fs.openSync(job.log, 'a')
 const child = job.kind === 'server'
   ? openServer(job.target, job.spec, job.port, log)
-  : spawn(job.argv[0], job.argv[1], { stdio: ['pipe', log, log], detached: true })
+  : spawn(job.argv[0], job.argv[1], { stdio: ['pipe', log, log], detached: process.platform !== 'win32', windowsHide: true })
 child.stdin.on('error', () => {})
 
 const file = path.join(RUN_DIR, `${job.computer}__${job.kind === 'server' ? job.model : 'share'}.json`)
 const { target, spec, argv, ...info } = job
+fs.rmSync(`${file}.stop`, { force: true })
 write(file, { ...info, pid: process.pid, started: Date.now() })
 
 const beat = setInterval(() => child.stdin.write('beat\n'), 5000)
@@ -41,6 +42,7 @@ function stop() {
   setTimeout(() => child.kill('SIGKILL'), 30000)
 }
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, stop)
-function gone() { fs.rmSync(file, { force: true }); process.exit(0) }
+if (process.platform === 'win32') setInterval(() => { if (fs.existsSync(`${file}.stop`)) stop() }, 200)          // see askToEnd in config.js
+function gone() { for (const f of [file, `${file}.stop`]) fs.rmSync(f, { force: true }); process.exit(0) }
 child.on('exit', gone)
 child.on('error', e => { fs.writeSync(log, `${e.message}\n`); gone() })

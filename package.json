@@ -14,14 +14,15 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "NO_UPDATE_NOTIFIER=1 node --test --test-reporter=spec test/*.test.js"
+    "test": "node test/run.js"
   },
   "engines": {
     "node": ">=20"
   },
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "keywords": [
     "llm",

@@ -35,7 +35,7 @@ async function setup(t) {
   return { port, cli, key, cut, offline, far, state, near, model: () => ask(port), shared: k => ask(sharePort, k) }
 }
 
-describe('share --for', { concurrency: true }, () => {
+describe('share --for', { concurrency: true, skip: process.platform === 'win32' && 'the stand-ins for ssh, scp and tailscale are shell scripts' }, () => {
 test('goes on without this computer, and catches up on keys and stop', async t => {
   const { cli, key, cut, offline, far, state, near, model, shared } = await setup(t)
   assert.match((await cli('share', 'big', '--for', '1h')).out, /Nobody has a key yet/)

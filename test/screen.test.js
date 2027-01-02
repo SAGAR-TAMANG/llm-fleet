@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { WINDOWS, command, python, quoted } from './system.js'
 import { inTheWay, rows } from '../src/screen.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
@@ -16,11 +17,11 @@ async function setup(models) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'llm screen ')), a = await freePort(), b = await freePort()
   // Ink draws only once on build servers, so the test hides that it runs on one
   const env = Object.fromEntries(Object.entries({ ...process.env, LLM_FLEET_HOME: home }).filter(([k]) => !/^(CI|CONTINUOUS_INTEGRATION|BUILD_|RUN_ID|CI_)/.test(k)))
-  const entry = (name, port, mode = '') => ({ port, command: `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} ${name} ${mode}` })
+  const entry = (name, port, mode = '') => ({ port, command: command('fake-server.js', '{port}', name, mode) })
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(models(entry, a, b, home)))
   const cli = (...x) => spawnSync(process.execPath, [bin, ...x], { env, encoding: 'utf8', input: '', timeout: 60000 })
   const screen = (steps, args = []) => new Promise(ok => {
-    const p = spawn('python3', [path.join(here, 'terminal.py'), JSON.stringify(steps), process.execPath, bin, ...args], { env }); let out = ''
+    const p = spawn(python, [path.join(here, WINDOWS ? 'terminal_windows.py' : 'terminal.py'), JSON.stringify(steps), process.execPath, bin, ...args], { env }); let out = ''
     p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d }); p.on('close', code => ok({ code, out }))
   })
   return { home, a, b, cli, screen }
@@ -46,13 +47,13 @@ test('start, switch to another model, and stop, all after a question', async t =
   assert.equal(r.code, 0, r.out); assert.equal(await up(b), 0)
 })
 test('errors, the log, and cancelling a start', async t => {
-  const { a, cli, screen } = await setup((entry, a, b) => ({ models: { bad: two(entry, a, b).models.bad, never: { on: { local: { port: a, command: 'echo loading; exec sleep 60' } } } } })); t.after(() => cli('stop'))
-  const r = await screen([['enter start', ENTER], ['cannot load model', 'l'], ['Log of bad', ESC], ['enter start', DOWN], ['❯ ○ never', ENTER], ['Starting never on', ESC], ['Cancelled.', 'q']])
+  const { a, cli, screen } = await setup((entry, a, b) => ({ models: { bad: two(entry, a, b).models.bad, never: { on: { local: { port: a, command: WINDOWS ? 'echo loading& ping -n 60 127.0.0.1 >nul' : 'echo loading; exec sleep 60' } } } } })); t.after(() => cli('stop'))
+  const r = await screen([['enter start', ENTER], ['cannot load model>>enter start', 'l'], ['Log of bad', ESC], ['enter start', DOWN], ['❯ ○ never', ENTER], ['Starting never on', ESC], ['Cancelled.>>enter start', 'q']])
   assert.equal(r.code, 0, r.out); assert.match(cli('status').stdout, /Nothing is running/)
 })
 test('sharing asks who may use it, private first, and needs a key', async t => {
   const { cli, screen } = await setup(two); t.after(() => cli('stop'))
-  const r = await screen([['enter start', 's'], ['❯ Only my own Tailscale devices', ENTER], ['Nobody has a key yet', 'q']])
+  const r = await screen([['enter start', 's'], ['❯ Only my own Tailscale devices', ENTER], ['Nobody has a key yet>>enter start', 'q']])
   assert.equal(r.code, 0, r.out); assert.match(cli('status').stdout, /Nothing is running/)
 })
 test('the arrow keys choose the computer', async t => {
@@ -62,7 +63,7 @@ test('the arrow keys choose the computer', async t => {
   assert.match(cli('status').stdout, /one on second: running/)
 })
 test('a model can bring its own way to be opened, and gets every key typed', async t => {
-  const { home, cli, screen } = await setup((entry, a, b, home) => ({ models: { one: { on: { local: entry('one', a) }, code: `printf 'opened %s ' "$LLM_FLEET_MODEL"; read x; echo "$x" > '${home}/typed'` } } })); t.after(() => cli('stop'))
+  const { home, cli, screen } = await setup((entry, a, b, home) => ({ models: { one: { on: { local: entry('one', a) }, code: command('opener.js', quoted(path.join(home, 'typed'))) } } })); t.after(() => cli('stop'))
   assert.equal(cli('start', 'one').status, 0)
   const r = await screen([['c Claude Code', 'c'], ['opened one', 'hello' + ENTER]])
   assert.equal(r.code, 0, r.out); assert.equal(fs.readFileSync(path.join(home, 'typed'), 'utf8'), 'hello\n')
@@ -78,11 +79,11 @@ test('taking a shared model offline ends the sharing and keeps the model', async
   cli('start', 'one'); cli('key', 'add', 'anna')
   const port = await freePort(), job = path.join(home, 'job-x')
   fs.writeFileSync(job, JSON.stringify({ kind: 'share', computer: 'local', model: 'one', log: path.join(home, 'logs', 'share.log'),
-    argv: ['python3', [path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
+    argv: [python, [path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
   spawn(process.execPath, [path.join(here, '..', 'src', 'supervisor.js'), job], { env: { ...process.env, LLM_FLEET_HOME: home }, detached: true, stdio: 'ignore' }).unref()
   for (let i = 0; i < 75 && await up(port) !== 401; i++) await new Promise(ok => setTimeout(ok, 200))
   assert.equal(await up(port), 401, 'shared, and asks for a key')
-  const r = await screen([['public, 1 key', 's'], ['Take one offline?', ESC], ['public, 1 key', 's'], ['Take one offline?', ENTER], ['one is offline. It still runs', 'q']])
+  const r = await screen([['public, 1 key', 's'], ['Take one offline?', ESC], ['public, 1 key', 's'], ['Take one offline?', ENTER], ['one is offline. It still runs>>enter stop', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(port), 0); assert.equal(await up(a), 200)
 })
 test('the monitor shows speed, context and computers, and the screen leads there and back', async t => {

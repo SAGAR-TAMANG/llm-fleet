@@ -53,6 +53,7 @@ test('completion knows commands, models, computers, settings and keys', () => {
   assert.deepEqual(words('st'), ['status', 'start', 'stop']); assert.deepEqual(words('start', ''), ['big']); assert.deepEqual(words('start', 'big', '--de'), ['--desktop'])
   assert.deepEqual(words('start', 'big', '--thinking', ''), ['low', 'high']); assert.deepEqual(words('start', 'big', '--on', 'f'), ['friend']); assert.ok(words('logs', '-').includes('-f'))
   assert.deepEqual(words('key', ''), ['add', 'remove', 'list']); assert.deepEqual(words('code', '--', 'x'), [''])
+  if (process.platform === 'win32') return          // these shells belong to the other systems
   for (const sh of ['bash', 'zsh']) if (!spawnSync(sh, ['--version']).error) { const r = spawnSync(sh, ['-n'], { input: cli('completion', sh).out, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr) }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-bin-')); fs.writeFileSync(path.join(dir, 'llm-fleet'), `#!/bin/sh\nexec '${process.execPath}' '${bin}' "$@"\n`, { mode: 0o755 })
   const r = spawnSync('bash', ['-c', 'eval "$(llm-fleet completion bash)"; COMP_WORDS=(llm-fleet start b); COMP_CWORD=2; _llm_fleet; echo "${COMPREPLY[@]}"'], { env: { ...env, PATH: `${dir}:${env.PATH}` }, encoding: 'utf8' })

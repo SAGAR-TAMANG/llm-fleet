@@ -59,7 +59,7 @@ function talk([cmd, args], { every, line, gone, answers }) {
   let child, timer, again, closed = false
   const start = () => {
     let rest = '', waiting = 0
-    child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+    child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
     const p = child, ask = () => {
       if (waiting && Date.now() - waiting > 15000) return p.kill()
       if (waiting) return

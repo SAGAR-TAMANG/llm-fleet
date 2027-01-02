@@ -28,6 +28,7 @@ export const inTheWay = (runs, computer, port) => runs.filter(r => r.kind !== 's
 
 const KEYS = [['↑ ↓', 'choose a model'], ['← →', 'choose the computer, if it is on several'], ['enter', 'start or stop it'], ['s', 'share it, or take it offline'], ['c', 'open Claude Code with it'],
   ['l', 'its log'], ['m', 'the live monitor'], ['u', 'install a new version, when there is one'], ['q or esc', 'leave; everything keeps running']]
+const WINDOWS = process.platform === 'win32'          // there a signal ends a program without clean-up, so a message asks it to cancel
 function Screen({ cfg, tools, leave }) {
   const { exit } = useApp(), { stdout } = useStdout()
   const [, tick] = useState(0), [at, setAt] = useState(() => Math.max(0, rows(cfg, running()).findIndex(r => r.places.some(c => r.at[c]?.run)))), [place, setPlace] = useState({}), [panel, setPanel] = useState(null)
@@ -53,13 +54,13 @@ function Screen({ cfg, tools, leave }) {
 
   const act = (what, args) => {
     setPanel(null); setNote(null); setBusy({ what, since: Date.now(), out: '' })
-    const p = spawn(process.execPath, [BIN, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [BIN, ...args], { stdio: ['ignore', 'pipe', 'pipe', ...(WINDOWS ? ['ipc'] : [])], windowsHide: true })
     child.current = p
     let out = ''
     const more = d => { out += d; setBusy(b => b && { ...b, out: clean(out).trim() }) }
     p.stdout.on('data', more); p.stderr.on('data', more)
     p.on('error', e => { out += e.message })
-    p.on('close', code => { child.current = null; setBusy(null); setNote({ bad: code !== 0, text: clean(out).trim() || (code ? 'That did not work.' : 'Done.') }) })
+    p.on('close', (code, signal) => { child.current = null; setBusy(null); setNote({ bad: code !== 0, text: (signal && !/Cancelled/.test(out) ? 'Cancelled.' : clean(out).trim()) || (code ? 'That did not work.' : 'Done.') }) })
   }
   const offline = async () => {
     setPanel(null); setNote(null); setBusy({ what: `Taking ${row.model} offline`, since: Date.now(), out: '', fixed: true })
@@ -95,7 +96,7 @@ function Screen({ cfg, tools, leave }) {
     if (input === '\n' || input === '\r') key = { ...key, return: true }          // Enter typed before the screen was ready arrives like this
     setStill(true)          // a key ends the intro, and still does what it always does
     const quit = key.ctrl && input === 'c'
-    if (busy) { if ((quit || key.escape) && child.current) { child.current.kill('SIGINT'); setBusy(b => b && { ...b, what: 'Cancelling' }) } return }
+    if (busy) { if ((quit || key.escape) && child.current) { WINDOWS ? child.current.send('cancel', () => {}) : child.current.kill('SIGINT'); setBusy(b => b && { ...b, what: 'Cancelling' }) } return }
     if (quit) return exit()
     if (help) return setHelp(false)
     if (log) { if (key.escape || input === 'l' || input === 'q') setLog(false); return }

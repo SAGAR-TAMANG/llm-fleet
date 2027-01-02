@@ -5,6 +5,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { DATA_DIR, fail, write } from './config.js'
+import { program } from './channel.js'
 
 const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'))
 const REPO = 'SAGAR-TAMANG/llm-fleet', NOTE = path.join(DATA_DIR, 'update.json'), DAY = 864e5
@@ -37,19 +38,21 @@ export async function look(cfg) {
 }
 /** The npm folder this very copy is in, since a computer can have several. */
 export function prefix(root = ROOT) {
-  const m = root.match(/^(.+)\/lib\/node_modules\/llm-fleet$/)
-  return m?.[1]
+  if (process.platform !== 'win32') return root.match(/^(.+)\/lib\/node_modules\/llm-fleet$/)?.[1]
+  const top = root.match(/^(.+)\\node_modules\\llm-fleet$/)?.[1]
+  return top && fs.existsSync(path.join(top, 'llm-fleet.cmd')) ? top : undefined          // no lib folder there, so look for the command itself
 }
 export async function update(checkOnly) {
   const have = version(), v = await latest(10000).catch(e => fail(`Could not ask npm for the newest version: ${e.message}.`))
   if (!newer(v, have)) return console.log(`You have the newest version, ${have}.`)
   if (checkOnly) return console.log(`${v} is available; you have ${have}. Install it with: llm-fleet update\nWhat changed: https://github.com/${REPO}/releases/tag/v${v}`)
-  if (fs.existsSync(path.join(ROOT, '.git'))) fail(`${v} is available. This copy is a git checkout, so update it with: git -C '${ROOT}' pull`)
+  if (fs.existsSync(path.join(ROOT, '.git'))) fail(`${v} is available. This copy is a git checkout, so update it with: git -C "${ROOT}" pull`)
   const where = prefix(), from = `llm-fleet@${v}`
   if (!where) fail(`${v} is available, but this copy was not installed with "npm install -g" (it is in ${ROOT}). Install it the way you did before, from ${from}`)
   console.log(`Updating ${have} to ${v}...`)
-  const r = spawnSync('npm', ['install', '-g', '--no-fund', '--no-audit', '--prefix', where, from], { cwd: os.homedir(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 300000 })
+  const [npm, args, how] = program('npm', ['install', '-g', '--no-fund', '--no-audit', '--prefix', where, from])
+  const r = spawnSync(npm, args, { ...how, windowsHide: true, cwd: os.homedir(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 300000 })
   const now = (() => { try { return version() } catch { return undefined } })()
-  if (r.status !== 0 || now !== v) fail(`The update did not work, ${now ? `so you still have ${now}` : 'and this copy is damaged'}. What npm said:\n${(r.error?.message || r.stderr || r.stdout || '').trim().split('\n').slice(-12).join('\n')}\nBy hand: npm install -g --prefix '${where}' '${from}'`)
+  if (r.status !== 0 || now !== v) fail(`The update did not work, ${now ? `so you still have ${now}` : 'and this copy is damaged'}. What npm said:\n${(r.error?.message || r.stderr || r.stdout || '').trim().split('\n').slice(-12).join('\n')}\nBy hand: npm install -g --prefix "${where}" ${from}`)
   console.log(`Updated to ${v}. Models that are running were not touched.\nWhat changed: https://github.com/${REPO}/releases/tag/v${v}`)
 }

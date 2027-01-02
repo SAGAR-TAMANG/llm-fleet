@@ -25,7 +25,7 @@ function done() {
 function connect() {
   sent = stopSent = undefined
   const [cmd, args] = argv(target, [...words, 'attend', job.id], ['-L', `127.0.0.1:${job.port}:127.0.0.1:${job.port}`])
-  child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+  child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child.stdin.on('error', () => {})
   const log = text => fs.appendFileSync(job.log, text, { mode: 0o600 })
   child.stderr.on('data', log)

@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { WINDOWS, command, python, quoted } from './system.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
@@ -15,7 +16,7 @@ async function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'llm test ')), env = { ...process.env, LLM_FLEET_HOME: home }
   const cli = (...a) => { const r = spawnSync(process.execPath, [bin, ...a], { env, encoding: 'utf8', input: '', timeout: 60000 }); return { code: r.status, out: r.stdout + r.stderr } }
   const a = await freePort(), b = await freePort()
-  const cmd = (name, mode = '') => `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} ${name}{suffix} ${mode}`
+  const cmd = (name, mode = '') => command('fake-server.js', '{port}', `${name}{suffix}`, mode)
   const entry = (name, port, mode) => ({ command: cmd(name, mode), port, settings: { suffix: { default: '-x', values: { '-x': '-x', big: '-big' } } } })
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ models: {
     one: { on: { local: entry('one', a, 'slow') } }, two: { on: { local: entry('two', b) } }, same: { on: { local: entry('same', a) } }, bad: { on: { local: entry('bad', b, 'crash') } } } }))
@@ -74,10 +75,10 @@ test('adding and removing models and computers', async t => {
 test('the key checker lets in only valid keys', async t => {
   const { home, a } = await setup(), dir = path.join(home, 'g'), port = await freePort(); fs.mkdirSync(dir)
   fs.copyFileSync(path.join(here, '..', 'gateway', 'gateway.py'), path.join(dir, 'gateway.py'))
-  const py = (...x) => spawnSync('python3', [path.join(dir, 'gateway.py'), ...x], { encoding: 'utf8' })
+  const py = (...x) => spawnSync(python, [path.join(dir, 'gateway.py'), ...x], { encoding: 'utf8' })
   const key = py('add', 'me').stdout.trim().split('\n').pop()
   assert.ok(key.startsWith('sk-')); assert.ok(!fs.readFileSync(path.join(dir, 'keys.json'), 'utf8').includes(key))
-  const m = spawn(process.execPath, [path.join(here, 'fake-server.js'), String(a), 'm']), g = spawn('python3', [path.join(dir, 'gateway.py'), 'serve', '--port', String(port), '--model-port', String(a)])
+  const m = spawn(process.execPath, [path.join(here, 'fake-server.js'), String(a), 'm']), g = spawn(python, [path.join(dir, 'gateway.py'), 'serve', '--port', String(port), '--model-port', String(a)])
   t.after(() => { m.kill(); g.kill() })
   assert.ok(await wait(async () => await up(port) === 401 && await up(a) === 200))
   const go = (p, k, o = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...o, headers: { authorization: `Bearer ${k}` } })
@@ -95,29 +96,29 @@ test('one key list for every computer, used at once by whatever is shared', asyn
   const keyOf = r => r.out.match(/sk-local-\S+/)[0], go = async k => (await fetch(`http://127.0.0.1:${port}/v1/models`, { headers: { authorization: `Bearer ${k}` } })).status
   assert.match(cli('share', 'one').out, /Nobody has a key yet/)
   let r = cli('key', 'add', 'anna'); assert.equal(r.code, 0, r.out); const anna = keyOf(r); assert.match(r.out, /any of your computers/)
-  assert.ok(!fs.readFileSync(path.join(home, 'keys.json'), 'utf8').includes(anna)); assert.equal(fs.statSync(path.join(home, 'keys.json')).mode & 0o77, 0)
+  assert.ok(!fs.readFileSync(path.join(home, 'keys.json'), 'utf8').includes(anna)); if (!WINDOWS) assert.equal(fs.statSync(path.join(home, 'keys.json')).mode & 0o77, 0)
   assert.equal(cli('key', 'add', 'anna').code, 1); assert.equal(cli('key', 'remove', 'nobody').code, 1); assert.match(cli('key', 'list').out, /^anna /)
   // a share as the program starts it, only without Tailscale
   const m = spawn(process.execPath, [path.join(here, 'fake-server.js'), String(a), 'm']); fs.writeFileSync(log, '')
-  fs.writeFileSync(job, JSON.stringify({ kind: 'share', computer: 'local', model: 'm', log, argv: ['python3', ['-u', path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
+  fs.writeFileSync(job, JSON.stringify({ kind: 'share', computer: 'local', model: 'm', log, argv: [python, ['-u', path.join(here, '..', 'gateway', 'gateway.py'), 'serve', '--keys-from-stdin', '--port', String(port), '--model-port', String(a)]] }))
   const s = spawn(process.execPath, [path.join(here, '..', 'src', 'supervisor.js'), job], { env }); t.after(() => { m.kill(); s.kill() })
   assert.ok(await wait(async () => await up(a) === 200 && await go(anna).catch(() => 0) === 200), `log: ${fs.readFileSync(log, 'utf8')}, answers: ${await go(anna).catch(e => e.cause?.code)}`)
   r = cli('key', 'add', 'ben'); assert.equal(r.code, 0, r.out); assert.match(r.out, /starting now/); const ben = keyOf(r); assert.equal(await go(ben), 200)
   r = cli('key', 'remove', 'anna'); assert.equal(r.code, 0, r.out); assert.match(r.out, /no longer works anywhere/); assert.equal(await go(anna), 401); assert.equal(await go(ben), 200)
-  s.kill(); assert.ok(await wait(async () => await up(port) === 0)); await wait(() => !fs.readdirSync(path.join(home, 'run')).length)
+  assert.equal(cli('stop', 'm').code, 0); assert.equal(await up(port), 0); assert.deepEqual(fs.readdirSync(path.join(home, 'run')), [])
   // a share that does not answer must not be reported as done
   fs.writeFileSync(path.join(home, 'run', 'x.json'), JSON.stringify({ kind: 'share', computer: 'far', model: 'm', pid: process.pid, log })); t.after(() => fs.rmSync(path.join(home, 'run', 'x.json'), { force: true }))
   r = cli('key', 'remove', 'ben'); assert.equal(r.code, 1); assert.match(r.out, /MAY STILL WORK/)
 })
 test('a stop command that does nothing is reported, not called stopped', async t => {
   const { cli, b, home, env } = await setup(), f = path.join(home, 'config.json'), c = JSON.parse(fs.readFileSync(f)), pidFile = path.join(home, 'engine.pid')
-  const engine = `'${process.execPath}' -e 'const c=require("child_process").spawn(process.execPath,[process.argv[1],process.argv[2],"bg"],{detached:true,stdio:"ignore"});c.unref();require("fs").writeFileSync(process.argv[3],String(c.pid))' '${path.join(here, 'fake-server.js')}' {port} '${pidFile}'`
-  c.models.bg = { on: { local: { port: b, command: engine, background: true, stop: 'true' } } }; fs.writeFileSync(f, JSON.stringify(c))
+  const engine = command('detach.js', 'start', '{port}', quoted(pidFile))
+  c.models.bg = { on: { local: { port: b, command: engine, background: true, stop: WINDOWS ? 'ver >nul' : 'true' } } }; fs.writeFileSync(f, JSON.stringify(c))
   t.after(() => { try { process.kill(Number(fs.readFileSync(pidFile))) } catch {} })
   let r = cli('start', 'bg'); assert.equal(r.code, 0, r.out)
   r = cli('stop'); assert.equal(r.code, 1, r.out); assert.match(r.out, /may still be running/); assert.equal(await up(b), 200)
   process.kill(Number(fs.readFileSync(pidFile))); await wait(async () => await up(b) === 0)
-  c.models.bg.on.local.stop = `kill $(cat '${pidFile}')`; fs.writeFileSync(f, JSON.stringify(c))
+  c.models.bg.on.local.stop = command('detach.js', 'stop', quoted(pidFile)); fs.writeFileSync(f, JSON.stringify(c))
   assert.equal(cli('start', 'bg').code, 0); r = cli('stop'); assert.equal(r.code, 0, r.out); assert.equal(await up(b), 0)
 })
 test('who shows who used a shared model, also live, and strangers cannot control the terminal', async t => {
