@@ -170,12 +170,18 @@ function Screen({ cfg, tools, leave }) {
 /** Shows the screen until you leave it, then does what you chose on the way out. */
 export async function screen(cfg, tools) {
   let leave, first = true
-  do {
-    leave = { first }; first = false
-    const app = render(h(Screen, { cfg, tools, leave }), { exitOnCtrlC: false })
-    await app.waitUntilExit()
-    if (leave.monitor) { process.stdout.write('\x1b[1A'); await tools.monitor() }          // back over the empty line that leaving adds
-  } while (leave.monitor)
+  // Each screen switches the keyboard to single keys and back. Between two screens that can lose a key, above all on
+  // Windows, so it stays switched until the last one is left.
+  const { stdin } = process, raw = stdin.setRawMode
+  stdin.setRawMode = on => on && !stdin.isRaw ? raw.call(stdin, true) : stdin
+  try {
+    do {
+      leave = { first }; first = false
+      const app = render(h(Screen, { cfg, tools, leave }), { exitOnCtrlC: false })
+      await app.waitUntilExit()
+      if (leave.monitor) { process.stdout.write('\x1b[1A'); await tools.monitor() }          // back over the empty line that leaving adds
+    } while (leave.monitor)
+  } finally { stdin.setRawMode = raw; stdin.setRawMode(false) }
   process.stdin.destroy()          // else this program keeps taking keys meant for what opens next
   if (leave.next) await leave.next()
 }
