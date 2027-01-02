@@ -36,5 +36,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/SAGAR-TAMANG/llm-fleet.git"
+  },
+  "dependencies": {
+    "ink": "^6.8.0",
+    "react": "^19.3.1"
   }
 }

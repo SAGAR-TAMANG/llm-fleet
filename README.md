@@ -112,10 +112,10 @@ With `--for`, the other computer runs the model, the address and the key checker
 
 | Command | What it does |
 |---|---|
-| `llm-fleet` | Menu |
+| `llm-fleet` | Interactive screen: pick a model with the arrow keys, then start, stop, share, read its log or open Claude Code |
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
-| `llm-fleet share MODEL [--private]` | Give it an address, for anyone with a key or only your own devices |
+| `llm-fleet share [MODEL] [--private]` | Give it an address, for anyone with a key or only your own devices |
 | `llm-fleet share MODEL --for 8h` | The same, run by the other computer alone, so you can close yours |
 | `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
 | `llm-fleet status`, `logs MODEL`, `stop` | See what is running, and stop it |
@@ -123,7 +123,7 @@ With `--for`, the other computer runs the model, the address and the key checker
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
 | `llm-fleet doctor` | Check every computer |
 
-Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`.
+Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`. `share` without a name uses the model that is running.
 
 ## Limits
 

@@ -9,17 +9,19 @@ Bug reports from setups other than mine are the most useful thing right now: Lin
 ```bash
 git clone https://github.com/SAGAR-TAMANG/llm-fleet.git
 cd llm-fleet
+npm ci
 npm test
 node bin/llm-fleet.js help
 ```
 
-- No dependencies: Node's own modules for the command, Python's standard library for the key checker.
+- Few dependencies: only the interactive screen uses packages (Ink and React), and it is loaded only when shown. Everything else uses Node's own modules, and the key checker only Python's standard library.
 - Tests use a stand-in server, so you need no model. Set `LLM_FLEET_HOME` to a temporary folder to try things without touching your own settings.
 - Anything that starts a process must also end it, including when the connection is lost. Changes to `src/channel.js` need a real test on the system they affect, because the automated tests do not cover SSH or Windows.
 
 | File | What it does |
 |---|---|
 | `src/cli.js` | Commands |
+| `src/screen.js` | The interactive screen; it runs the same commands you can type |
 | `src/supervisor.js` | Background process that keeps one server running |
 | `src/away.js` | Stays in touch with a computer that shares by itself (`--for`) |
 | `src/channel.js` | Starts and stops commands here, or over SSH on macOS, Linux and Windows |

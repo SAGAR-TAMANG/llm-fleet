@@ -16,10 +16,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 const HELP = `llm-fleet: run, share and use local models on any of your computers
 
-  llm-fleet                         menu
+  llm-fleet                         interactive screen: start, share, stop, logs
   llm-fleet status                  what is running, and where
   llm-fleet start MODEL             start a model in the background
-  llm-fleet share MODEL             also give it a public address (Tailscale Funnel); callers need a key
+  llm-fleet share [MODEL]           also give it a public address (Tailscale Funnel); callers need a key
   llm-fleet share MODEL --private   the same, only for your own Tailscale devices
   llm-fleet share MODEL --for 8h    another computer shares it by itself, so you can close this one (30m, 8h, 2d)
   llm-fleet stop [MODEL]            stop it (or everything)
@@ -357,15 +357,19 @@ async function ask(q, hidden) {
   try { return (await rl.question(hidden ? '' : q)).trim() } finally { rl.close(); if (hidden) console.log() }
 }
 async function code(cfg, words, rest, on) {
-  let model = words[0], url, key = 'local'
+  let model = words[0], url, key = 'local', own
   if (on && cfg.computers[on].url) { url = cfg.computers[on].url; key = secrets()[on] }
   else {
     const all = running().filter(r => r.kind !== 'share' && (!model || r.model === model) && (!on || r.computer === on))
     if (!all.length) fail(`${model || 'No model'} is ${model ? 'not ' : ''}running. Start one with: llm-fleet start MODEL`)
     if (all.length > 1) fail(`Several are running (${all.map(r => `${r.model} on ${r.computer}`).join(', ')}). Say which one.`)
-    url = localUrl(all[0])
+    url = localUrl(all[0]); own = cfg.models[all[0].model]?.code
   }
   const m = await info(url, key, 15000).catch(e => fail(e.status === 401 ? 'The key was refused.' : `No answer from ${url}.`))
+  if (own) {          // a model can bring its own way to open it, for example one with stricter rules
+    console.log(`Opening ${m.id} with its own command: ${own}`)
+    return launch('/bin/sh', ['-c', [own, extraArgs(rest)].filter(Boolean).join(' ')], { ...process.env, LLM_FLEET_URL: url, LLM_FLEET_MODEL: m.id })
+  }
   const ctx = m.ctx || 32768, dir = cfg.claudeDir || path.join(DATA_DIR, 'claude')
   console.log(`Claude Code with ${m.id} at ${url} (${ctx.toLocaleString('en-US')} tokens of context)`)
   const first = path.join(dir, '.claude.json')     // its own settings folder, without the first-run login screen
@@ -374,8 +378,11 @@ async function code(cfg, words, rest, on) {
     CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.min(16000, Math.floor(ctx / 4))),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0' }
   delete env.ANTHROPIC_API_KEY
+  return launch('claude', ['--model', m.id, ...rest], env)
+}
+async function launch(program, args, env) {
   process.on('SIGINT', () => {})
-  const p = spawn('claude', ['--model', m.id, ...rest], { stdio: 'inherit', env })
+  const p = spawn(program, args, { stdio: 'inherit', env })
   process.exitCode = await new Promise((ok, no) => { p.on('exit', c => ok(c ?? 1)); p.on('error', e => no(e.code === 'ENOENT' ? Object.assign(new Error('Claude Code is not installed on this computer.'), { expected: true }) : e)) })
 }
 const newName = (kind, n, have) => {
@@ -502,17 +509,19 @@ async function key([cmd, name, ...more], on) {
     : `${name} is off the list, but ${where} did not confirm it, so THE KEY MAY STILL WORK THERE. Run "llm-fleet stop" to be sure.`)
 }
 async function menu(cfg) {
-  await status(cfg)
-  if (!process.stdin.isTTY) return console.log('\nSee "llm-fleet help" for commands.')
-  const opts = []
-  if (running().length) opts.push(['Stop everything', () => stop(cfg)], ['Open Claude Code with the running model', () => code(cfg, [], [])])
-  for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) opts.push([`Start ${m} on ${c}`, () => start(cfg, m, { replace: running().some(r => r.kind === 'server' && (r.computer === c || r.port === v.on[c].port)) }, [], c)])
-  for (const [m, v] of Object.entries(cfg.models)) for (const c of Object.keys(v.on)) if (running().some(r => r.kind === 'server' && r.computer === c && r.model === m)) opts.push([`Share ${m} (public, key needed)`, () => share(cfg, m, {}, [], c)])
-  if (!opts.length) return console.log('\nNo models yet. See: llm-fleet help')
-  console.log('\n' + opts.map(([t], i) => `  ${i + 1}. ${t}`).join('\n'))
-  const a = await ask('\nNumber (Enter to quit): ')
-  if (a && opts[a - 1]) await opts[a - 1][1]()
-  else if (a) fail('That is not on the list.')
+  const some = Object.keys(cfg.models).length || running().length || Object.values(cfg.computers).some(c => c.url)
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !some) {
+    await status(cfg)
+    return console.log(some ? '\nSee "llm-fleet help" for commands.' : '\nNo models yet. See: llm-fleet help')
+  }
+  // loaded only here, so the other commands start as fast as before
+  const { screen } = await import('./screen.js')
+  await screen(cfg, { code, end, info, logFile, tail })
+}
+/** Without a name: the only model running. Without a computer: where that model runs now. */
+function runningFirst(words, on) {
+  const live = running().filter(r => r.kind === 'server' && (!words.length || r.model === words[0]) && (!on || r.computer === on))
+  return live.length === 1 && words.length < 2 ? { words: [live[0].model], on: live[0].computer } : { words, on }
 }
 
 export async function main(args) {
@@ -521,8 +530,9 @@ export async function main(args) {
   if (['help', '--help', '-h'].includes(cmd)) return console.log(HELP)
   if (['version', '--version', '-v'].includes(cmd)) return console.log(JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version)
   await revive()
-  const { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow'])
-  const on = pickComputer(cfg, flags)
+  let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow'])
+  let on = pickComputer(cfg, flags)
+  if (cmd === 'share') ({ words, on } = runningFirst(words, on))
   const only = (...ok) => { for (const f of Object.keys(flags)) if (!ok.includes(f)) fail(`Unknown option --${f} for "${cmd}".`) }
   const need = () => { if (words.length !== 1) fail(`Say which model: ${Object.keys(cfg.models).join(', ') || 'none set up yet'}.`); return words[0] }
   if (cmd !== 'code' && on && cfg.computers[on].url && ['start', 'share', 'stop', 'logs', 'who'].includes(cmd)) fail(`${on} is someone's shared address. You can only use it: llm-fleet code --${on}`)
