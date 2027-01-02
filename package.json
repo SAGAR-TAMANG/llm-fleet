@@ -1,6 +1,6 @@
 {
   "name": "llm-fleet",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Start, share and use local LLM servers on any of your computers with one command",
   "type": "module",
@@ -15,7 +15,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test --test-reporter=spec test/*.test.js"
+    "test": "NO_UPDATE_NOTIFIER=1 node --test --test-reporter=spec test/*.test.js"
   },
   "engines": {
     "node": ">=20"

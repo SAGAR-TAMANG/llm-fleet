@@ -27,7 +27,7 @@ export function rows(cfg, runs) {
 export const inTheWay = (runs, computer, port) => runs.filter(r => r.kind !== 'share' && (r.computer === computer || r.port === port))
 
 const KEYS = [['↑ ↓', 'choose a model'], ['← →', 'choose the computer, if it is on several'], ['enter', 'start or stop it'], ['s', 'share it, or take it offline'], ['c', 'open Claude Code with it'],
-  ['l', 'its log'], ['m', 'the live monitor'], ['q or esc', 'leave; everything keeps running']]
+  ['l', 'its log'], ['m', 'the live monitor'], ['u', 'install a new version, when there is one'], ['q or esc', 'leave; everything keeps running']]
 function Screen({ cfg, tools, leave }) {
   const { exit } = useApp(), { stdout } = useStdout()
   const [, tick] = useState(0), [at, setAt] = useState(() => Math.max(0, rows(cfg, running()).findIndex(r => r.places.some(c => r.at[c]?.run)))), [place, setPlace] = useState({}), [panel, setPanel] = useState(null)
@@ -92,6 +92,7 @@ function Screen({ cfg, tools, leave }) {
   }
 
   useInput((input, key) => {
+    if (input === '\n' || input === '\r') key = { ...key, return: true }          // Enter typed before the screen was ready arrives like this
     setStill(true)          // a key ends the intro, and still does what it always does
     const quit = key.ctrl && input === 'c'
     if (busy) { if ((quit || key.escape) && child.current) { child.current.kill('SIGINT'); setBusy(b => b && { ...b, what: 'Cancelling' }) } return }
@@ -116,6 +117,7 @@ function Screen({ cfg, tools, leave }) {
     else if (input === 'c') open()
     else if (input === 'l' && !row.remote) setLog(true)
     else if (input === 'm') { leave.monitor = true; setAway(true) }
+    else if (input === 'u' && tools.newer()) { leave.next = () => tools.update(); exit() }
     else if (input === '?') setHelp(true)
     else if (input === 'q' || key.escape) exit()
   })
@@ -142,6 +144,7 @@ function Screen({ cfg, tools, leave }) {
   }
   const logo = cfg.intro !== false && (stdout.rows || 24) >= 20 && (stdout.columns || 80) >= 50
   const room = Math.max(3, (stdout.rows || 24) - 12 - (logo ? HEIGHT : 0)), sel = list.indexOf(row), from = Math.max(0, Math.min(sel - Math.floor(room / 2), list.length - room))
+  const fresh = tools.newer()
   const url = run?.kind === 'away' ? run.url : share?.url
   return h(Box, { flexDirection: 'column', paddingX: 1 }, logo ? h(Logo, { still, version: tools.version }) : null,
     h(Box, { flexDirection: 'column', marginBottom: 1 }, ...list.slice(from, from + room).map(r => {
@@ -152,6 +155,7 @@ function Screen({ cfg, tools, leave }) {
           h(Text, { key: c, dimColor: c !== where(r), color: on && c === where(r) ? 'cyan' : undefined, underline: on && r.places.length > 1 && c === where(r) }, label(c))])),
         text ? h(Text, { color: idle ? undefined : color }, `   ${text}`) : '')
     })),
+    fresh && !busy && !panel ? h(Box, { marginBottom: 1 }, h(Text, { color: 'yellow' }, `llm-fleet ${fresh} is available`), h(Text, { dimColor: true }, '   u update')) : null,
     run && !busy && !panel ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, null, `On ${here}: http://127.0.0.1:${run.port}/v1`),
       url ? h(Text, null, `${(run.kind === 'away' ? run : share).private ? 'My devices' : 'Public'}: ${url}/v1`) : null) : null,
     busy ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, { color: 'yellow' }, `${busy.what}... ${Math.round((Date.now() - busy.since) / 1000)}s`), busy.out ? h(Text, null, busy.out) : null) : null,

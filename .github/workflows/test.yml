@@ -23,5 +23,19 @@ jobs:
       - name: Show what failed on the summary page
         if: failure()
         run: |
-          text=$(sed -n '/failing tests/,$p' test.log | head -60)
+          text=$(sed -n '/failing tests/,$p' test.log | tail -60)
           echo "::error title=Failed test::${text//$'\n'/%0A}"
+  release:          # a new version number on main becomes a release, but only after every test above passed
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if gh release view "$v" > /dev/null 2>&1; then echo "$v is already released"
+          else gh release create "$v" --target "$GITHUB_SHA" --title "$v" --generate-notes; fi

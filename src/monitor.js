@@ -11,17 +11,18 @@ const title = t => h(Text, { bold: true, color: 'cyan' }, t)
 const hot = (part, t) => h(Text, { color: part >= .95 ? 'red' : part >= .8 ? 'yellow' : 'green' }, t)
 const meter = (part, width) => hot(part, bar(part, width))
 const pad = (s, n) => String(s).padEnd(n)
+const fit = (s, n) => pad(s.length < n ? s : `${s.slice(0, n - 2)}…`, n)
 const pct = n => n === undefined ? '  ? ' : `${String(Math.round(n)).padStart(3)}%`
 
 /** Two lines for a model: what it does now, and how full it is. */
-export function modelLines(m, { on, name, place, wide, people }) {
+export function modelLines(m, { on, name, place, doing, wide, people }) {
   const speed = m.speed === undefined ? '' : m.busy ? `${m.speed.toFixed(m.speed < 10 ? 1 : 0)} tok/s` : m.lastSpeed ? `last ${Math.round(m.lastSpeed)} tok/s` : ''
   const color = !m.answering ? 'yellow' : 'green'
   const shared = m.shared ? `${m.shared.who === 'public' ? `public, ${people} key${people === 1 ? '' : 's'}` : 'shared with my devices'}${m.shared.until ? ` until ${clock(m.shared.until)}` : ''}` : 'not shared'
   return [
-    line(`${m.id}a`, h(Text, { color: 'cyan' }, on ? '❯ ' : '  '), h(Text, { color }, m.busy ? '● ' : '○ '), h(Text, { bold: true }, pad(m.model, name)), pad(label(m.computer), place), h(Text, { color }, pad(clean(m.state), 20)), h(Text, { bold: !!m.busy }, pad(speed, 14)), wide ? h(Text, { color: 'cyan' }, spark(m.speeds, wide)) : ''),
+    line(`${m.id}a`, h(Text, { color: 'cyan' }, on ? '❯ ' : '  '), h(Text, { color }, m.busy ? '● ' : '○ '), h(Text, { bold: true }, pad(m.model, name)), pad(label(m.computer), place), h(Text, { color }, fit(clean(m.state), doing)), h(Text, { bold: !!m.busy }, pad(speed, 14)), wide ? h(Text, { color: 'cyan' }, spark(m.speeds, wide)) : ''),
     line(`${m.id}b`, '    ', ...(m.context ? m.used === undefined ? [dim(`${short(m.context)} context`)] : [meter(m.used / m.context, 10), ` ${short(m.used)} of ${short(m.context)} context`] : []),
-      dim([m.context ? '' : undefined, m.written !== undefined && `${m.written.toLocaleString('en-US')} written`, m.waiting ? `${m.waiting} waiting` : '', shared, `up ${ago(m.since)}`].filter(x => x || x === '').join('   '))),
+      dim([m.context ? '' : undefined, m.written !== undefined && `${m.written.toLocaleString('en-US')} written`, m.from && (m.from === 'direct' ? 'from your own computer' : 'from the shared address'), m.waiting ? `${m.waiting} waiting` : '', shared, `up ${ago(m.since)}`].filter(x => x || x === '').join('   '))),
   ]
 }
 /** One line for a computer, and one more for each graphics card that says something. */
@@ -68,10 +69,10 @@ function Monitor({ cfg, tools }) {
   if (help) return frame(title('Shortcuts'), ...KEYS.map(([k, t]) => line(k, `  ${pad(k, 11)}${t}`)), dim(' '), dim('Speed is in tokens per second. "last" is the speed of the last answer.'), dim('Press any key to go back.'))
 
   const name = Math.max(6, ...now.models.map(m => m.model.length)) + 2, place = Math.max(6, ...now.models.map(m => label(m.computer).length)) + 2
-  const wide = Math.max(0, Math.min(40, columns - name - place - 39)), width = Math.max(...Object.keys(now.computers).map(c => label(c).length), 6) + 2
+  const doing = columns >= 110 ? 34 : 20, wide = Math.max(0, Math.min(40, columns - name - place - doing - 19)), width = Math.max(...Object.keys(now.computers).map(c => label(c).length), 6) + 2
   const computers = Object.entries(now.computers).flatMap(([n, c]) => computerLines(n, c, width))
   const fit = Math.max(1, Math.floor((rows - 6 - Math.min(computers.length, 8)) / 2)), from = Math.max(0, Math.min(at - fit + 1, now.models.length - fit))
-  const models = now.models.slice(from, from + fit).flatMap(m => modelLines(m, { on: now.models.length > 1 && m === model, name, place, wide: wide < 8 ? 0 : wide, people: now.people }))
+  const models = now.models.slice(from, from + fit).flatMap(m => modelLines(m, { on: now.models.length > 1 && m === model, name, place, doing, wide: wide < 8 ? 0 : wide, people: now.people }))
   const room = rows - (models.length || 1) - computers.length - 6
   let text = []
   const today = `${new Date().toLocaleDateString('sv')} `

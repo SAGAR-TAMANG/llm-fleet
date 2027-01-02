@@ -122,11 +122,14 @@ With `--for`, the other computer runs the model, the address and the key checker
 | `llm-fleet status`, `logs [-f]`, `stop` | See what is running, and stop it |
 | `llm-fleet who [-f]` | Who used what you share: time, key name and result |
 | `llm-fleet computer`, `llm-fleet model` | Add, list and remove |
+| `llm-fleet update` | Install the newest version |
 | `llm-fleet doctor` | Check every computer |
 
 Without a flag, commands use your default computer. Change it with `llm-fleet computer default NAME`. `share` and `logs` without a name use the model that is running. `llm-fleet COMMAND -h` explains a command with examples.
 
 **For scripts.** `status`, `monitor`, `who` and the lists take `--json`. Errors go to the error output, and a failed command ends with a code other than 0. Colours disappear with `--no-color` or `NO_COLOR=1`.
+
+**Updates.** Once a day, `llm-fleet` asks GitHub for the newest version number, and the screen tells you if there is one. Nothing is installed until you press `u` or run `llm-fleet update`, and only versions that passed the tests are offered. To turn it off, see [CONFIGURATION.md](CONFIGURATION.md).
 
 **Tab completion** knows your models, computers and their settings. For zsh, add this to `~/.zshrc`, below `compinit`; `llm-fleet completion -h` has bash and fish.
 
@@ -153,7 +156,7 @@ It only reads, and it never shows prompts. Tab switches to the model's log, `p` 
 
 ## Limits
 
-Version 0.2, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. You cannot type the commands on Windows yet.
+Version 0.3, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests also run on Linux, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. You cannot type the commands on Windows yet.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 

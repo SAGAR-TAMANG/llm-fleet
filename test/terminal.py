@@ -22,8 +22,10 @@ for text, typed in steps:
     while text not in plain(seen):
         if not more(.1) or time.time() > end:
             print(plain(everything)); print(f'NEVER SHOWN: {text}'); os.kill(pid, 9); sys.exit(1)
-    time.sleep(.15); more(0); seen = b''
-    os.write(fd, typed.encode())
+    time.sleep(.15)
+    while select.select([fd], [], [], 0)[0] and more(0): pass          # all of it: a Mac hands over 1 KB at a time
+    seen = b''
+    if typed: os.write(fd, typed.encode())          # it may have ended already
 end = time.time() + 20
 while more(.1) and time.time() < end: pass
 print(plain(everything))

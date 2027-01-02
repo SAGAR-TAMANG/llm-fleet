@@ -17,7 +17,7 @@ export const AWAY_DIR = path.join(DATA_DIR, 'away')
 export function fail(msg) { const e = new Error(msg); e.expected = true; throw e }
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 // flags the program uses itself, so no computer or setting may take these names
-export const RESERVED = ['on', 'private', 'replace', 'alongside', 'help', 'version', 'ssh', 'url', 'key', 'command', 'path', 'context', 'port', 'bin', 'background', 'stop', 'cwd', 'dir', 'python', 'set', 'follow', 'for', 'lines', 'json', 'no-color']
+export const RESERVED = ['on', 'private', 'replace', 'alongside', 'help', 'version', 'ssh', 'url', 'key', 'command', 'path', 'context', 'port', 'bin', 'background', 'stop', 'cwd', 'dir', 'python', 'set', 'follow', 'for', 'lines', 'json', 'check', 'no-color']
 
 export function read(file, fallback) {
   let text

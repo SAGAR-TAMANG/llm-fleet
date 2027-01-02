@@ -16,7 +16,7 @@ const num = x => x !== null && x !== '' && Number.isFinite(Number(x)) ? Number(x
 export function fromStrata(m) {
   const l = m.live, busy = !['idle', 'ready', undefined, null].includes(l.state), last = m.requests?.at(-1)
   return { state: busy ? l.phase || l.state : 'idle', busy: busy ? 1 : 0, speed: busy ? num(l.tok_s) : 0, used: busy ? (l.prompt_tokens || 0) + (l.generated || 0) : last && last.prompt_tokens + last.output_tokens,
-    written: busy ? l.generated : undefined, waiting: l.queued || 0, requests: m.totals?.requests, tokens: m.totals?.output_tokens, lastSpeed: num(last?.decode_tok_s) }
+    written: busy ? l.generated : undefined, waiting: l.queued || 0, from: busy ? /gateway\.py/.test(l.caller?.client) ? 'shared address' : 'direct' : undefined, requests: m.totals?.requests, tokens: m.totals?.output_tokens, lastSpeed: num(last?.decode_tok_s) }
 }
 /** llama.cpp: /slots counts tokens, so the speed is the difference between two looks. `before` is the previous result. */
 export function fromSlots(slots, before, now = Date.now()) {

@@ -10,6 +10,7 @@ import { argv, copyTo, detectOs, run, wrapped } from './channel.js'
 import { who } from './who.js'
 import { COMMANDS, candidates, completion, helpFor, overview, suggest } from './help.js'
 import { interactive, maybe } from './text.js'
+import { known, look, update, version } from './update.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const GATEWAY = path.join(HERE, '..', 'gateway', 'gateway.py')
@@ -523,8 +524,7 @@ async function drawing(file) {
   process.env.NODE_ENV = 'production'
   try { return await import(file) } finally { if (before === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = before }
 }
-const version = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'))).version
-const tools = cfg => ({ version: version(), info, logFile, tail, accessLog: name => inDir(cfg.computers[name], 'access.log') })
+const tools = cfg => ({ version: version(), newer: () => known(cfg), update, info, logFile, tail, accessLog: name => inDir(cfg.computers[name], 'access.log') })
 async function monitor(cfg, json) {
   const { snapshot } = await import('./samples.js')
   if (json) return printJson(await snapshot(cfg, tools(cfg), true))
@@ -546,16 +546,18 @@ export async function main(args) {
   if (process.env.NO_COLOR || mine.includes('--no-color')) process.env.FORCE_COLOR = '0'
   args = [...mine.filter(a => a !== '--no-color'), ...(end < 0 ? [] : args.slice(end))]
   const cmd = args[0], cfg = load()
+  if (interactive() && [undefined, 'code', 'start', 'share', 'monitor'].includes(cmd)) look(cfg)          // not waited for: it is for the next time, or for the screen while it is open
   if (!cmd) { await revive(); return menu(cfg) }
   if (['help', '--help', '-h'].includes(cmd)) return console.log(COMMANDS[args[1]] ? helpFor(args[1]) : overview(CONFIG))
   if (['version', '--version', '-v', '-V'].includes(cmd)) return console.log(version())
   if (!COMMANDS[cmd]) fail(`Unknown command "${cmd}".${suggest(cmd) ? ` Did you mean "llm-fleet ${suggest(cmd)}"?` : ''} See: llm-fleet help`)
-  let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow', 'help', 'json'])
+  let { words, flags, rest } = parse(args.slice(1), [...startFlags(cfg), 'background', 'follow', 'help', 'json', 'check'])
   if (flags.help) return console.log(helpFor(cmd))
   if (cmd === 'completion') {
     if (words[0] === 'words') return console.log(candidates(cfg, rest, { running: running().filter(r => r.kind !== 'share').map(r => r.model), keys: Object.keys(keys().keys) }).join('\n'))
     return console.log(completion(words[0]))
   }
+  if (process.stderr.isTTY && ['code', 'start', 'share', 'status'].includes(cmd) && !flags.json && known(cfg)) console.error(`llm-fleet ${known(cfg)} is available. Install it with: llm-fleet update\n`)
   await revive()
   let on = pickComputer(cfg, flags)
   if (cmd === 'share' || cmd === 'logs') ({ words, on } = runningFirst(words, on))
@@ -567,6 +569,7 @@ export async function main(args) {
     case 'start': if (flags.for) fail('--for goes with "share".'); if (flags.private) fail('--private goes with "share".'); return void await start(cfg, need(), flags, rest, on)
     case 'share': return share(cfg, need(), flags, rest, on)
     case 'stop': only(); return stop(cfg, words[0], on)
+    case 'update': only('check'); if (words.length) fail('Use: llm-fleet update [--check]'); return update(flags.check)
     case 'monitor': only('json'); await monitor(cfg, flags.json); return void process.stdin.destroy()
     case 'status': {
       only('json'); if (!flags.json) return status(cfg)

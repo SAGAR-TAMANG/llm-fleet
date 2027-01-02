@@ -35,6 +35,8 @@ Each entry under `settings` becomes a flag: `llm-fleet start big --desktop --thi
 | `stop` | Command that stops such an engine |
 | `timeout` | Seconds to wait for it to be ready (300) |
 
+`"updates": false` at the top level stops the daily look for a new version. Setting `NO_UPDATE_NOTIFIER=1` does the same.
+
 `"intro": false` at the top level leaves out the large name on the interactive screen.
 
 A model can also have `code`, next to `on`: a command that `llm-fleet code` and the screen run instead of plain Claude Code. Use it for a model that should only be opened with stricter rules. It gets the address and name in `LLM_FLEET_URL` and `LLM_FLEET_MODEL`.

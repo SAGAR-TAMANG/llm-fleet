@@ -26,6 +26,7 @@ node bin/llm-fleet.js help
 | `src/monitor.js` | The live monitor; it only reads |
 | `src/samples.js` | Live numbers from engines and computers, also for `--json` |
 | `src/help.js` | Help for every command, and completion |
+| `src/update.js` | The daily look for a new version, and `update` |
 | `src/supervisor.js` | Background process that keeps one server running |
 | `src/away.js` | Stays in touch with a computer that shares by itself (`--for`) |
 | `src/channel.js` | Starts and stops commands here, or over SSH on macOS, Linux and Windows |

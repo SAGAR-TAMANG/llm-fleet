@@ -26,6 +26,8 @@ export const COMMANDS = {
     flags: [['--path FILE', 'a .gguf for llama.cpp'], ['--command "..."', 'any other engine; {port} is filled in'], ['--context N', 'tokens of context (32768)'], ['--port N', '8080'], ['--bin PROGRAM', 'llama-server'], ['--json', 'with list'], ON],
     examples: ['model add big --desktop --path \'D:\\models\\big.gguf\'', 'model list'] },
   doctor: { about: 'check every computer', use: ['doctor'], flags: [], examples: ['doctor'] },
+  update: { about: 'install the newest version', use: ['update'], flags: [['--check', 'only say whether there is one']],
+    more: 'The interactive screen looks once a day and tells you; nothing is installed until you ask. To stop looking, put "updates": false in the settings.', examples: ['update', 'update --check'] },
   completion: { about: 'finish words with Tab in your shell', use: ['completion zsh|bash|fish'], flags: [],
     more: 'zsh: add this to ~/.zshrc, below compinit:   eval "$(llm-fleet completion zsh)"\nbash: add this to ~/.bashrc:   eval "$(llm-fleet completion bash)"\nfish: llm-fleet completion fish > ~/.config/fish/completions/llm-fleet.fish', examples: [] },
 }

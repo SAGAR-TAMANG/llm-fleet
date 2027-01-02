@@ -38,7 +38,7 @@ test('each model is one line, on the computer where it runs, else the default', 
 })
 test('start, switch to another model, and stop, all after a question', async t => {
   const { a, b, cli, screen } = await setup(two); t.after(() => cli('stop'))
-  let r = await screen([['enter start', ENTER], ['4K context', DOWN], ['❯ ○ two', ENTER], ['one is running on', ESC], ['❯ ○ two', 'q']])
+  let r = await screen([['enter start', ENTER], ['enter stop', DOWN], ['❯ ○ two', ENTER], ['one is running on', ESC], ['❯ ○ two', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(a), 200, 'goes on after the screen is closed'); assert.equal(await up(b), 0, 'esc changes nothing')
   r = await screen([['4K context', DOWN], ['❯ ○ two', ENTER], ['one is running on', ENTER], ['enter stop', 'q']])
   assert.equal(r.code, 0, r.out); assert.equal(await up(a), 0); assert.equal(await up(b), 200)
