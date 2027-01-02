@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="figure.css">
 <link rel="stylesheet" href="style.css">
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "llm-fleet", "url": "https://sagar-tamang.github.io/llm-fleet/", "image": "https://sagar-tamang.github.io/llm-fleet/img/og.png", "description": "Command-line tool to start, share and use local LLMs on any of your computers over SSH, with one API key per person.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux, Windows", "softwareVersion": "0.5.0", "license": "https://opensource.org/license/mit", "codeRepository": "https://github.com/SAGAR-TAMANG/llm-fleet", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Sagar Tamang", "url": "https://sagartamang.com/", "sameAs": ["https://github.com/SAGAR-TAMANG"]}}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it include a model or an engine?", "acceptedAnswer": {"@type": "Answer", "text": "No. It starts the engine you already have, such as llama.cpp, with a model file you already have. Any engine with an OpenAI-style API works if you give it the start command."}}, {"@type": "Question", "name": "Can I use a local model in Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Run llm-fleet code inside a project. It points Claude Code at the running model with the right context size, in a separate settings folder, so your normal login is not touched."}}, {"@type": "Question", "name": "Can the model run on a Windows PC while I work on a Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, that is the setup it was built on. The PC needs an SSH server you can log in to without typing a password. You can type commands on macOS, Linux or Windows."}}, {"@type": "Question", "name": "Do I have to open a port on my router?", "acceptedAnswer": {"@type": "Answer", "text": "No. Your own computers talk over SSH, and sharing goes through Tailscale Funnel, which gives the computer a public HTTPS address."}}, {"@type": "Question", "name": "Who can read the prompts?", "acceptedAnswer": {"@type": "Answer", "text": "Encryption ends on the computer that runs the model, so Tailscale cannot read them. The owner of that computer can. Tell the people you share with."}}, {"@type": "Question", "name": "What does it cost?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing. It is open source under the MIT license. Tailscale has its own plans and limits for Funnel."}}]}]</script>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "llm-fleet", "url": "https://sagar-tamang.github.io/llm-fleet/", "image": "https://sagar-tamang.github.io/llm-fleet/img/og.png", "description": "Command-line tool to start, share and use local LLMs on any of your computers over SSH, with one API key per person.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux, Windows", "softwareVersion": "0.6.0", "license": "https://opensource.org/license/mit", "codeRepository": "https://github.com/SAGAR-TAMANG/llm-fleet", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Sagar Tamang", "url": "https://sagartamang.com/", "sameAs": ["https://github.com/SAGAR-TAMANG"]}}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it include a model or an engine?", "acceptedAnswer": {"@type": "Answer", "text": "No. It starts the engine you already have, such as llama.cpp, with a model file you already have. Any engine with an OpenAI-style API works if you give it the start command."}}, {"@type": "Question", "name": "Can I use a local model in Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Run llm-fleet code inside a project. It points Claude Code at the running model with the right context size, in a separate settings folder, so your normal login is not touched."}}, {"@type": "Question", "name": "Can the model run on a Windows PC while I work on a Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, that is the setup it was built on. The PC needs an SSH server you can log in to without typing a password. You can type commands on macOS, Linux or Windows."}}, {"@type": "Question", "name": "Do I have to open a port on my router?", "acceptedAnswer": {"@type": "Answer", "text": "No. Your own computers talk over SSH, and sharing goes through Tailscale Funnel, which gives the computer a public HTTPS address."}}, {"@type": "Question", "name": "Who can read the prompts?", "acceptedAnswer": {"@type": "Answer", "text": "Encryption ends on the computer that runs the model, so Tailscale cannot read them. The owner of that computer can. Tell the people you share with."}}, {"@type": "Question", "name": "What does it cost?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing. It is open source under the MIT license. Tailscale has its own plans and limits for Funnel."}}]}]</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -34,7 +34,7 @@
 <div class="title">
 <h1>Your graphics card is in the other room.</h1>
 <p class="lead">llm-fleet starts a local language model on that computer, lets you use it from this one, and lets friends in with a key.</p>
-<p class="by"><a href="https://sagartamang.com/">Sagar Tamang</a>, January 2027. Version 0.3, open source.</p>
+<p class="by"><a href="https://sagartamang.com/">Sagar Tamang</a>, January 2027. Version 0.6, open source.</p>
 <div class="cmd"><code id="cmd">npm install -g llm-fleet</code><button type="button" data-copy="cmd">Copy</button></div>
 </div>
 
@@ -42,7 +42,7 @@
 <svg class="fig" id="film" viewBox="-34.5 -16.375 140 78.75" role="img" aria-label="Line drawing of a cut-open home. A laptop sits in one room and a desktop with a graphics card in the next. A friend's device is outside the door. A red line joins them as the model is started, used and shared."></svg>
 <noscript><img src="img/home.svg" alt="Line drawing of a cut-open home with a laptop in one room, a desktop with a graphics card in the next, and a friend outside the door"></noscript>
 <div class="parts"><div class="pick" role="group" aria-label="Parts of Figure 1"></div><p class="now"></p><button type="button" class="play">Pause</button></div>
-<figcaption><b>Figure 1.</b> Two computers and a friend. Red is a live connection: when it goes, so does the model.</figcaption>
+<figcaption><b>Figure 1.</b> Two computers and a friend. Red is a live connection.</figcaption>
 </figure>
 
 <section>
@@ -72,26 +72,21 @@ sk-local-…</s>
 
 <section>
 <h2>What happens when you close the laptop</h2>
-<p>A model left running in another room is easy to forget, and one left public is worse. So the laptop sends the other computer a signal every five seconds, and the other computer acts on its absence.</p>
-<figure class="wide"><div class="plotbox"><svg class="plot" viewBox="0 0 860 372" role="img" aria-label="Timeline. The laptop sends a signal every five seconds until it falls asleep at zero seconds. The desktop keeps answering a friend until 90 seconds of silence have passed, then stops the model and takes the address down."><text class="who" x="0" y="66">laptop</text><path class="ax" d="M150.0 60H856.2"/><text class="who" x="0" y="176">desktop</text><path class="ax" d="M150.0 170H856.2"/><text class="who" x="0" y="286">friend</text><path class="ax" d="M150.0 280H856.2"/><path class="on" d="M150.0 60H257.0"/><path class="on" d="M150.0 170H238.8"/><path class="up" d="M238.8 170H738.5"/><path class="beat" d="M150.0 60L158.6 170"/><circle class="bd" cx="158.6" cy="170" r="3"/><path class="beat" d="M176.8 60L185.3 170"/><circle class="bd" cx="185.3" cy="170" r="3"/><path class="beat" d="M203.5 60L212.1 170"/><circle class="bd" cx="212.1" cy="170" r="3"/><path class="beat" d="M230.2 60L238.8 170"/><circle class="bd" cx="238.8" cy="170" r="3"/><path class="req" d="M182.1 280L192.8 170M219.6 170L230.2 280"/><path class="req" d="M353.3 280L364.0 170M390.8 170L401.4 280"/><path class="req" d="M535.2 280L545.9 170M572.6 170L583.3 280"/><path class="req no" d="M797.3 280L806.4 186"/><path class="req" d="M802.0 174l12 12m0 -12l-12 12"/><path class="guide" d="M257.0 34V176M738.5 128V312"/><circle class="stop" cx="257.0" cy="60" r="5"/><circle class="stop" cx="738.5" cy="170" r="5"/><text class="it" x="265.0" y="38">the laptop falls asleep</text><text class="it" x="730.5" y="134" text-anchor="end">90 s without a signal: the model stops, the address goes down</text><text class="it" x="808.0" y="306" text-anchor="middle">no answer</text><path class="tick" d="M257.0 336v7"/><text class="num" x="257.0" y="362" text-anchor="middle">0</text><path class="tick" d="M417.5 336v7"/><text class="num" x="417.5" y="362" text-anchor="middle">30</text><path class="tick" d="M578.0 336v7"/><text class="num" x="578.0" y="362" text-anchor="middle">60</text><path class="tick" d="M738.5 336v7"/><text class="num" x="738.5" y="362" text-anchor="middle">90</text><path class="tick" d="M150.0 336H856.2"/><text class="num" x="856.2" y="362" text-anchor="end">seconds</text></svg></div>
-<figcaption><b>Figure 2.</b> The laptop falls asleep while a friend is using the model. Red is the signal, thin lines are requests and answers. The desktop waits 90 seconds for the signal to return before it stops.</figcaption>
-</figure>
+<p>Nothing. A model on another computer keeps running there, and stays shared, until you stop it or that computer restarts. The laptop can sleep or leave the house, and catches up when the two are connected again.</p>
 <figure>
 <table>
 <thead><tr><th scope="col">Event</th><th scope="col">Result</th><th scope="col">Time</th></tr></thead>
 <tbody>
 <tr><td>Start Qwen4 35B on the desktop</td><td>Ready to answer</td><td>34 s</td></tr>
-<tr><td>Connection cut</td><td>Model stopped, port free</td><td>under 8 s</td></tr>
-<tr><td>Laptop silent</td><td>Model stopped, port free</td><td>under 110 s</td></tr>
 <tr><td>Key added while sharing</td><td>Accepted</td><td>0.6 s</td></tr>
 <tr><td>Key removed while sharing</td><td>Refused</td><td>0.4 s</td></tr>
 </tbody></table>
 <figcaption><b>Table 1.</b> Measured from a Mac, with the model on a Windows 11 desktop on the same network.</figcaption>
 </figure>
-<p>To share with the laptop closed, say for how long:</p>
+<p>To have it end by itself, say when:</p>
 <pre><code>llm-fleet share qwen4 --desktop --for 8h</code></pre>
-<p>The other computer then runs the model, the address and the key checker by itself, and ends all three when the time is up.</p>
-<aside>If you remove a key while that computer cannot be reached, the key works until the two connect again or the time is up. The command tells you so.</aside>
+<p>The other computer needs Python 3 for this. Without it, the model still starts, but stops when the laptop sleeps or disconnects.</p>
+<aside>If you remove a key while that computer cannot be reached, the key works until the two connect again, and you cannot take the model offline either. The command tells you so.</aside>
 <p>If a model does not stop when asked, the command says it may still be running. It never reports “Stopped” without checking.</p>
 </section>
 
@@ -99,7 +94,7 @@ sk-local-…</s>
 <h2>Lending it to a friend</h2>
 <p>Your friend needs an address and a key. They install nothing, and you open no port on your router: the address comes from Tailscale Funnel, which passes requests to your computer still encrypted.</p>
 <figure class="wide"><svg class="fig" id="door" viewBox="45 13.5 56 26" role="img" aria-label="The door in Figure 1, open. The red line runs from the desktop through the doorway to a friend's phone."></svg>
-<figcaption><b>Figure 3.</b> The key checker is the door. It runs on the computer with the model and lets through only requests to the model, and only with a key.</figcaption></figure>
+<figcaption><b>Figure 2.</b> The key checker is the door. It runs on the computer with the model and lets through only requests to the model, and only with a key.</figcaption></figure>
 <p>Each person gets their own key, and a key works for everything you share. Removing it cuts that person off at once. Only hashes of keys are stored, and the log holds names and times, never prompts. One request runs at a time, so nobody can flood your card.</p>
 <aside>The checker is <a href="https://github.com/SAGAR-TAMANG/llm-fleet/blob/main/gateway/gateway.py">one Python file</a> with no dependencies. It has had no outside security review, so read it before you rely on it.</aside>
 <p>You could read what people send, because encryption ends on your computer. Tell them. To keep a model to yourself, add <code>--private</code>, and only your own Tailscale devices can reach it.</p>
@@ -150,7 +145,7 @@ llm-fleet share big --desktop</code></pre></li>
 
 <section>
 <h2>Limits</h2>
-<p>This is version 0.5. It has been used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model. Typing the commands on Windows is new, and nobody has used it there with a real model yet. The laptop has to stay awake while a model runs elsewhere, unless you share it with <code>--for</code>.</p>
+<p>This is version 0.6. It has been used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model. Typing the commands on Windows is new, and nobody has used it there with a real model yet. Models that keep running without the laptop are new too, and were tested with a stand-in model on that desktop, but not yet shared from it.</p>
 <p>If apps should switch models by name, use <a href="https://github.com/mostlygeek/llama-swap">llama-swap</a>. If you use LM Studio and only need your own devices, use <a href="https://lmstudio.ai/link">LM Link</a>. If many people need answers at once, use a hosted service.</p>
 </section>
 

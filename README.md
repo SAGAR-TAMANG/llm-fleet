@@ -5,7 +5,7 @@
 <a href="https://sagar-tamang.github.io/llm-fleet/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://sagar-tamang.github.io/llm-fleet/img/film-dark.webp">
-    <img src="https://sagar-tamang.github.io/llm-fleet/img/film-light.webp" alt="Line drawing of a cut-open home. A command typed on a laptop travels along a red line to a desktop in the next room, where a model starts. It answers on the laptop, then on a friend's phone outside the door. When the laptop closes, everything stops.">
+    <img src="https://sagar-tamang.github.io/llm-fleet/img/film-light.webp" alt="Line drawing of a cut-open home. A command typed on a laptop travels along a red line to a desktop in the next room, where a model starts. It answers on the laptop, then on a friend's phone outside the door.">
   </picture>
 </a>
 
@@ -90,23 +90,21 @@ llm-fleet code --friend
 
 ## What happens when you close the laptop
 
-A model left running in another room is easy to forget, and one left public is worse. So your computer sends the other one a signal every five seconds, and the other one stops the model when the signal ends.
+A model on another computer keeps running there, and stays shared, until you stop it or that computer restarts. Yours can sleep, move or be switched off. To have it end by itself, say when:
+
+```bash
+llm-fleet share big --desktop --for 8h     # 30m, 8h, 2d
+```
+
+When the two are connected again, your computer catches up by itself. Until then you cannot stop the model or take it offline from here, and a key you remove keeps working there; the command tells you so. So do not leave a model public that you may not be able to reach.
 
 | Event | Result | Time |
 |---|---|---|
 | Start Qwen4 35B on the desktop | Ready to answer | 34 s |
-| Connection cut | Model stopped, port free | under 8 s |
-| Laptop silent | Model stopped, port free | under 110 s |
 | Key added while sharing | Accepted | 0.6 s |
 | Key removed while sharing | Refused | 0.4 s |
 
-Measured from a Mac, with the model on a Windows 11 desktop on the same network. This also means the computer you start from has to stay awake, unless you say otherwise:
-
-```bash
-llm-fleet share big --desktop --for 8h     # 30m, 8h, 2d; at most 7d
-```
-
-With `--for`, the other computer runs the model, the address and the key checker by itself, so you can close yours. It ends all three when the time is up, even if it never hears from you again, and `llm-fleet stop` ends them sooner. Every request is still checked. If you remove a key while that computer cannot be reached, the key keeps working until the two connect again or the time is up, and the command tells you so.
+Measured from a Mac, with the model on a Windows 11 desktop on the same network. The other computer needs Python 3 for this. Without it, the model still starts, but stops when your computer sleeps or disconnects. A model on your own computer stops when that sleeps, of course.
 
 ## Commands
 
@@ -116,7 +114,7 @@ With `--for`, the other computer runs the model, the address and the key checker
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
 | `llm-fleet share [MODEL] [--private]` | Give it an address, for anyone with a key or only your own devices |
-| `llm-fleet share MODEL --for 8h` | The same, run by the other computer alone, so you can close yours |
+| `llm-fleet share MODEL --for 8h` | The same, and stop it after that time |
 | `llm-fleet key add NAME`, `remove`, `list` | One key per person, for everything you share |
 | `llm-fleet monitor` | Everything live on one screen: speed, context, graphics cards, memory, requests and the log |
 | `llm-fleet status`, `logs [-f]`, `stop` | See what is running, and stop it |
@@ -154,11 +152,11 @@ Requests  |  Log of big
   18:12:40  anna            chat              ok     32.8s
 ```
 
-It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. The bar called "Last minute" shows when the model was reading, writing or idle. `h` shows the same for the last 24 hours. For that, llm-fleet saves how many seconds went to each, once a minute, on your own computer. Whenever a model runs, it deletes what is older than two days. Time while your computer sleeps is not recorded. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
+It only reads, and it never shows prompts. Tab switches to the model's log, `p` pauses, `q` leaves. The bar called "Last minute" shows when the model was reading, writing or idle. `h` shows the same for the last 24 hours. For that, llm-fleet saves how many seconds went to each, once a minute, and keeps it. The computer that runs the model counts, also while yours is closed, and yours collects it later. Speed comes from the engine, so it needs llama.cpp or Strata; Splash reports only requests. Graphics cards are read from NVIDIA cards and Apple chips.
 
 ## Limits
 
-Version 0.5, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. `--for` is new, and was tested with one real model on Windows 11 over the public address. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
+Version 0.6, used from one Mac, with models on that Mac and on a Windows 11 desktop, running llama.cpp, Strata and Splash. The automated tests run on macOS, Linux and Windows, but without a real model or SSH. Models that run on another computer until they are stopped are new, and were tested with a stand-in model on that desktop, but not yet shared from it. Typing the commands on Windows is new: it passed those tests, but nobody has used it there with a real model, over SSH or for sharing yet. Tab completion is not available there.
 
 If apps should switch models by name, use [llama-swap](https://github.com/mostlygeek/llama-swap). If you use LM Studio and only need your own devices, use [LM Link](https://lmstudio.ai/link). If many people need answers at once, use a hosted service.
 

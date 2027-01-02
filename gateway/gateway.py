@@ -7,10 +7,10 @@
 llm-fleet adds --keys-from-stdin: the key list then comes from the computer that started this, as a line "keys {...}"
 each time it changes. It is kept in memory only, and keys.json here is ignored.
 
-For "share --for 8h", this computer runs everything by itself until the time is up:
-  launch      reads a job from standard input and starts "host" so that it survives the end of the connection
-  host        runs the model, the key checker and the address, and ends all three
-  attend ID   a connection to a running host: passes on new key lists and "stop", and reports how it is doing
+A model started from another computer is run by this one alone, until it is told to stop:
+  launch            reads a job from standard input and starts "host" so that it survives the end of the connection
+  host MODEL        runs the model and, while it is shared, the key checker and the address
+  attend ID MODEL   a connection to a running host: passes on key lists, "share" and "stop", and reports how it is doing
 
 Only the calls in ALLOWED get through. Prompts and replies are never logged. While serving, it expects a line on
 standard input at least every 90 seconds (the program that started it sends them) and otherwise takes itself offline.
@@ -71,7 +71,17 @@ turn, state, waiting = threading.Lock(), threading.Lock(), {}
 
 
 # files of a host, next to this one
-F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG = (os.path.join(HERE, "host" + x) for x in (".json", "-job.json", "-keys.json", "-stop", ".log"))
+def files(model=None):
+    """Each model has its own. Without a name: those of a host started by version 0.5 or older."""
+    global F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG, F_PAST, F_SHARE
+    F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG, F_PAST, F_SHARE = (os.path.join(HERE, f"host-{model}." if model else "host-") + x
+        for x in ("state.json", "job.json", "keys.json", "stop", "log", "history.jsonl", "share.json"))
+    if not model:
+        F_STATE, F_LOG = os.path.join(HERE, "host.json"), os.path.join(HERE, "host.log")
+
+
+files()
+EVERY = float(os.environ.get("LLM_FLEET_HISTORY_EVERY", "10"))      # seconds between two looks at what the model does
 
 
 def put(path, obj):
@@ -96,6 +106,75 @@ def get(path):
         except (FileNotFoundError, ValueError):
             return None
     return None
+
+
+def work():
+    """What the model's time goes to right now: reading, writing, idle or busy. None when the engine does not say.
+    The same as work() in samples.js."""
+    def ask(path):
+        c = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=4)
+        try:
+            c.request("GET", path)
+            r = c.getresponse()
+            text = r.read().decode("utf-8", "replace")
+            if r.status != 200:
+                return None
+            try:
+                return json.loads(text)
+            except ValueError:
+                return text
+        finally:
+            c.close()
+
+    m = ask("/metrics")
+    if isinstance(m, dict) and isinstance(m.get("live"), dict):
+        live = m["live"]
+        if live.get("state") in ("idle", "ready", None):
+            return "idle"
+        return "busy" if live.get("generated") is None else "writing" if live["generated"] else "reading"
+    if isinstance(m, str) and re.search(r"^splash_", m, re.M):
+        busy = re.search(r"^splash_frontend_active (\S+)$", m, re.M)
+        return "busy" if busy and float(busy[1]) else "idle"
+    slots = ask("/slots")
+    if not isinstance(slots, list):
+        return None
+    on = [s for s in slots if s.get("is_processing")]
+    if not on:
+        return "idle"
+    first = [s.get("next_token") for s in on]
+    first = [(x[0] if x else None) if isinstance(x, list) else x for x in first]
+    return "writing" if any((x or {}).get("n_decoded") for x in first) else "reading"
+
+
+def record(ended):
+    """Writes down once a minute how many seconds went to what, like history.js does on the computer that starts models.
+    Nothing else is written there: no names and no prompts. It is kept, also after the model stops."""
+    count, start, wait, idle = {}, time.time(), EVERY, 0
+
+    def save():
+        if count:
+            try:
+                with open(F_PAST, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": round(start * 1000), **count}) + "\n")
+            except OSError:
+                pass            # a full disk must not stop the model
+        count.clear()
+
+    while not ended.wait(wait):
+        passed = min(wait, 3 * EVERY)
+        try:
+            now = work()
+            if now:
+                count[now] = round(count.get(now, 0) + passed, 3)
+            idle = idle + passed if now == "idle" else 0
+            # engines may log every question, so ask less when little happens, and hardly at all when it does not say
+            wait = min(2 * wait, 60 * EVERY) if not now else 3 * EVERY if idle >= 300 else EVERY
+        except Exception:
+            wait = EVERY        # still starting
+        if time.time() - start >= 6 * EVERY:
+            save()
+            start = time.time()
+    save()
 
 
 class Gone(Exception):
@@ -289,7 +368,9 @@ class H(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    daemon_threads, allow_reuse_address, slots = True, False, threading.BoundedSemaphore(64)
+    daemon_threads, slots = True, threading.BoundedSemaphore(64)
+    # elsewhere a port that was just closed is refused for a while without this; on Windows it would let two programs share one
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self):      # without the name lookup HTTPServer does here, which can take many seconds
         socketserver.TCPServer.server_bind(self)
@@ -349,28 +430,32 @@ def die_with_me(process):
 
 def launch():
     job = json.loads(sys.stdin.readline())
+    files(job["model"])
     old = get(F_STATE)
     if old and old["phase"] != "ended" and abs(time.time() - old["beat"]) < 20:
-        sys.exit(f"{old['model']} is already being shared from that computer by itself.")
-    if os.path.exists(F_STOP):
-        os.remove(F_STOP)
+        sys.exit(f"{old['model']} is already running on that computer, started from somewhere else.")
+    for old in (F_STOP, F_SHARE):
+        if os.path.exists(old):
+            os.remove(old)
+    open(F_PAST, "a").close()       # being there tells attend() that this host counts
     put(F_KEYS, job.pop("keys"))
     put(F_JOB, job)
     put(F_STATE, {"id": job["id"], "model": job["model"], "phase": "starting", "beat": time.time()})
     # Windows ends everything a connection started when it closes, unless it is told to break away
     how = {"creationflags": 0x08000000 | 0x200 | 0x01000000} if WINDOWS else {"start_new_session": True}
     with open(F_LOG, "w", encoding="utf-8") as log:
-        subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "host"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **how)
+        subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "host", job["model"]], stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **how)
     print("gateway: launched")
 
 
-def host():
+def host(model):
     """The engine runs inside the same script that a connected computer uses, and this process sends its signals. If this
     process dies, the signals end and the script stops the engine."""
     global PORT, MODEL_PORT, KEYS
+    files(model)
     job = get(F_JOB)
     os.remove(F_JOB)
-    KEYS, PORT, MODEL_PORT, mode = F_KEYS, job["sharePort"], job["modelPort"], job["mode"]
+    KEYS, PORT, MODEL_PORT = F_KEYS, job["sharePort"], job["modelPort"]
     state, asked = {"id": job["id"], "model": job["model"], "phase": "starting"}, []
     for s in ("SIGTERM", "SIGINT"):
         signal.signal(getattr(signal, s), lambda *a: asked.append(1))
@@ -381,6 +466,9 @@ def host():
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)
     engine = subprocess.Popen(job["engine"], stdin=subprocess.PIPE, **QUIET)
     ts = srv = None
+    over = threading.Event()
+    past = threading.Thread(target=record, args=(over,), daemon=True)
+    past.start()
     beat, end = [0], [time.monotonic() + job["timeout"], float("inf")]
 
     def say(line):
@@ -404,10 +492,8 @@ def host():
             return "stopped"
         if engine.poll() is not None:
             return "the model stopped by itself"
-        if ts and ts.poll() is not None:
-            return "Tailscale took the address down"
         if time.monotonic() >= end[0] or time.time() >= end[1]:     # the second also counts time spent asleep
-            return "time" if state["phase"] == "online" else "it took too long to start"
+            return "it took too long to start" if state["phase"] == "starting" else "time"
 
     def log():
         with open(F_LOG, encoding="utf-8", errors="replace") as f:
@@ -425,37 +511,78 @@ def host():
         except Exception:
             return False
 
-    reason = None
-    try:
-        if not TAILSCALE:
-            reason = "Tailscale is not installed there"
-        while not reason and not ready():
-            reason = why()
-            time.sleep(0.5)
-        if not reason:
-            srv = Server(("127.0.0.1", PORT), H)
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            ts, url = address(mode)
-            end[0] = time.monotonic() + 180
-            while not reason and not re.search(r"Available (on the internet|within)", log()):
-                reason = why()
-                time.sleep(0.5)
-        if not reason:
-            end[:] = [time.monotonic() + job["seconds"], time.time() + job["seconds"]]
-            save(phase="online", url=url)
-        while not reason:
-            reason = why()
-            time.sleep(0.5)
-    except Exception as e:
-        reason = f"{type(e).__name__}: {e}"
-    finally:
-        print(f"gateway: going offline ({reason})", flush=True)
+    def down():
+        nonlocal ts, srv
         if ts and ts.poll() is None:
             ts.terminate()
             ts.wait()
         if srv:
             srv.shutdown()
             srv.server_close()
+        ts = srv = None
+
+    def up(mode):
+        nonlocal ts, srv
+        if not TAILSCALE:
+            raise OSError("Tailscale is not installed there")
+        said = os.path.getsize(F_LOG)
+        srv = Server(("127.0.0.1", PORT), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        ts, url = address(mode)
+        return said, url, time.monotonic() + 180
+
+    def since(said):
+        with open(F_LOG, "rb") as f:
+            f.seek(said)
+            return f.read().decode("utf-8", "replace")
+
+    reason = None
+    try:
+        while not reason and not ready():
+            reason = why()
+            time.sleep(0.5)
+        end[0] = float("inf")
+        if not reason:
+            save(phase="running")
+        want, said, url, limit, online, again, worked = {}, 0, None, 0, False, None, False
+        while not reason:
+            new = get(F_SHARE) or {}
+            if new.get("n") != want.get("n"):       # told to go online, go offline, or end at another time
+                if (new.get("mode") or "") != (want.get("mode") or "") or not online:
+                    down()
+                    online, worked, again = False, False, time.monotonic() if new.get("mode") else None
+                end[:] = [time.monotonic() + new["seconds"], time.time() + new["seconds"]] if new.get("seconds") else [float("inf")] * 2
+                want = new
+                save(phase="online" if online else "running", n=want["n"], mode=want.get("mode"), url=url if online else None, error=None, done=online or not want.get("mode"))
+            if again and time.monotonic() >= again:
+                again = None
+                try:
+                    said, url, limit = up(want["mode"])
+                except Exception as e:
+                    down()
+                    again = time.monotonic() + 15 if worked else None
+                    save(error=None if worked else str(e), done=True)
+            if ts:
+                text = since(said) if not online else ""
+                if not online and re.search(r"Available (on the internet|within)", text):
+                    online = worked = True
+                    save(phase="online", url=url, error=None, done=True)
+                elif ts.poll() is not None or (not online and time.monotonic() > limit):
+                    down()
+                    if not worked:
+                        save(error=text.strip()[-500:] or "Tailscale did not put it online", done=True)
+                    else:       # Tailscale probably restarted, so try until it is back
+                        online, again = False, time.monotonic() + 15
+                        save(phase="running", url=None, done=True)
+            reason = why()
+            time.sleep(0.5)
+    except Exception as e:
+        reason = f"{type(e).__name__}: {e}"
+    finally:
+        print(f"gateway: going offline ({reason})", flush=True)
+        over.set()
+        past.join(10)
+        down()
         say(b"stop\n")
         try:
             engine.stdin.close()
@@ -470,15 +597,17 @@ def host():
         else:
             sure = False
             engine.kill()
-        try:
-            os.remove(F_KEYS)
-        except OSError:
-            pass
-        save(phase="ended", reason=reason, still=not sure or "LLM_STILL_RUNNING" in log())
+        for old in (F_KEYS, F_SHARE):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+        save(phase="ended", reason=reason, url=None, still=not sure or "LLM_STILL_RUNNING" in log())
 
 
-def attend(want):
-    heard, out = [time.monotonic()], threading.Lock()
+def attend(want, model=None):
+    files(model)
+    heard, out, since = [time.monotonic()], threading.Lock(), []
 
     def tell(text):
         with out:
@@ -495,9 +624,40 @@ def attend(want):
                     tell(f"gateway: using key list {new['id']}")
                 except Exception as e:
                     tell(f"gateway: could not use the key list ({type(e).__name__})")
+            elif line.startswith("share "):
+                put(F_SHARE, json.loads(line[6:]))
+            elif line.startswith("history "):       # the last time it already has
+                since[:] = [float(line[8:])]
             elif line.strip() == "stop":
                 open(F_STOP, "w").close()
         os._exit(0)
+
+    place = [-1]        # how far that file has been read
+
+    def history():
+        """Sends what was recorded after the time asked for. The first answer comes even when there is nothing yet."""
+        try:
+            if not since or os.path.getsize(F_PAST) == place[0]:
+                return
+            new, first = [], place[0] < 0
+            with open(F_PAST, "rb") as f:
+                f.seek(max(0, place[0]))
+                text = f.read()
+                text = text[:text.rfind(b"\n") + 1]        # a line may still be half written
+                place[0] = max(0, place[0]) + len(text)
+                for line in text.splitlines():
+                    try:
+                        x = json.loads(line)
+                    except ValueError:
+                        continue
+                    if x["t"] > since[0]:
+                        new.append(x)
+        except OSError:
+            return
+        for i in range(0, len(new) or first, 200):
+            tell("gateway: history " + json.dumps(new[i:i + 200]))
+        if new:
+            since[0] = new[-1]["t"]
 
     first = get(F_STATE)
     if not first or first["id"] != want:
@@ -519,9 +679,16 @@ def attend(want):
             last, changed = s["beat"], time.monotonic()
         if s["phase"] != "ended" and time.monotonic() - changed > 30:
             s.update(phase="ended", reason="it ended unexpectedly, for example because that computer restarted")
-        if (s["phase"], s.get("url")) != seen:
-            seen = s["phase"], s.get("url")
-            tell("gateway: state " + json.dumps({k: s.get(k) for k in ("phase", "url", "left", "reason", "still")}))
+        if s["phase"] == "ended":       # the other side leaves when it hears this, so the history goes first
+            for _ in range(20):
+                if since:
+                    break
+                time.sleep(0.1)
+        history()
+        facts = {k: s.get(k) for k in ("phase", "url", "reason", "still", "n", "mode", "error", "done")}
+        if facts != seen:
+            seen = facts
+            tell("gateway: state " + json.dumps({**facts, "left": s.get("left")}))
         if s["phase"] == "ended":
             return
         time.sleep(0.5)
@@ -572,10 +739,12 @@ def main():
     cmd = a[0] if a else ""
     if cmd == "serve":
         return serve(a[1:])
-    if cmd in ("launch", "host"):
-        return launch() if cmd == "launch" else host()
-    if cmd == "attend" and len(a) == 2:
-        return attend(a[1])
+    if cmd == "launch":
+        return launch()
+    if cmd == "host" and len(a) == 2:
+        return host(a[1])
+    if cmd == "attend" and len(a) in (2, 3):
+        return attend(*a[1:])
     keys = load_keys()
     if cmd == "list":
         for n, v in keys.items():

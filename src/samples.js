@@ -1,6 +1,6 @@
 // Live numbers for `monitor` and `status --json`. Everything here only reads.
 import { spawn } from 'node:child_process'
-import { keys, running, secrets } from './config.js'
+import { keys, running, secrets, shared } from './config.js'
 import { gauge, reader } from './channel.js'
 
 const get = async (url, key) => {
@@ -105,7 +105,7 @@ export function look(cfg, tools, { changed = () => {} } = {}) {
     try {
       const all = running(), live = all.filter(r => r.kind !== 'share')
       const fresh = await Promise.all(live.map(async r => {
-        const url = `http://127.0.0.1:${r.port}`, share = r.kind === 'away' ? r : all.find(s => s.kind === 'share' && s.computer === r.computer && s.model === r.model)
+        const url = `http://127.0.0.1:${r.port}`, share = all.find(s => shared(s) && s.computer === r.computer && s.model === r.model)
         const [facts, e] = await Promise.all([tools.info(url).catch(() => null), engine(url, seen[r.pid]).catch(() => null)])
         if (e) seen[r.pid] = e
         const seconds = past[r.pid] ||= []
@@ -116,7 +116,7 @@ export function look(cfg, tools, { changed = () => {} } = {}) {
       }))
       now.looked = true; now.models = fresh; now.people = Object.keys(keys().keys).length
       // the list of requests stays on the computer that shares
-      const sharing = new Set(all.filter(r => r.kind !== 'server').map(r => r.computer))
+      const sharing = new Set(all.filter(shared).map(r => r.computer))
       for (const name of sharing) if (!readers[name] && cfg.computers[name] && !cfg.computers[name].url) {
         readers[name] = talk(reader(cfg.computers[name], tools.accessLog(name), 50), { every: 1000, gone: () => { now.requests = now.requests.filter(x => x.computer !== name) },
           line: l => { now.requests.push({ computer: name, line: l }); now.requests.sort((a, b) => a.line < b.line ? -1 : a.line > b.line ? 1 : 0); if (now.requests.length > 500) now.requests.shift() } })

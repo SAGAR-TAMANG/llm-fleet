@@ -5,7 +5,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, askToEnd, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
+import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, askToEnd, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, shared, write } from './config.js'
 import { argv, copyTo, detectOs, isWin, program, run, shell, wrapped } from './channel.js'
 import { who } from './who.js'
 import { COMMANDS, candidates, completion, helpFor, overview, suggest } from './help.js'
@@ -167,6 +167,8 @@ async function start(cfg, model, flags, rest, on) {
   if (await portBusy(entry.port)) fail(`Port ${entry.port} on this computer is in use by something this program did not start.`)
   const log = logFile(computer, model)
   const spec = { command: [command, extraArgs(rest, isWin(target))].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
+  const words = target.ssh && helper(computer, target)
+  if (words) return startAway(computer, target, model, entry, spec, log, words)
   const p = supervise({ kind: 'server', computer, model, port: entry.port, target, spec, log })
   let got
   await until(p, log, entry.timeout || 300, async () => {
@@ -182,13 +184,34 @@ async function start(cfg, model, flags, rest, on) {
   console.log(`${model} is running on ${computer}${got.ctx ? ` with ${got.ctx.toLocaleString('en-US')} tokens of context` : ''}.\n  Address on this computer: ${localUrl(entry)}   (for apps: ${localUrl(entry)}/v1)`)
   return running().find(r => r.pid === p.pid)
 }
-/** Stops what is in the way of a new server, if that is allowed. */
-async function makeRoom(computer, port, replace) {
-  for (const r of running().filter(r => r.kind !== 'share' && (r.computer === computer || r.port === port))) {
-    if (!replace) fail(`${r.model} is running on ${r.computer}. Add --replace to stop it first.`)
-    await stopServer(r)
-  }
-  if (await portBusy(port)) fail(`Port ${port} on this computer is in use by something this program did not start.`)
+/** The program that runs a model over there by itself. Without Python there, the model depends on this computer instead. */
+function helper(name, c) {
+  let words
+  try { words = gateway(name, c) } catch (e) { return noHelper(name, e.message) }
+  const r = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000, windowsHide: true })
+  return r.status === 0 ? words : noHelper(name, (r.stderr || r.stdout || '').trim().split('\n').pop())
+}
+function noHelper(name, why) { console.log(`${name} cannot run it by itself, so it stops when this computer sleeps or disconnects. For that it needs Python 3.${why ? ` (${why})` : ''}`) }
+/** The other computer runs the model by itself, until it is told to stop. */
+async function startAway(computer, c, model, entry, spec, log, words) {
+  const id = crypto.randomUUID(), timeout = entry.timeout || 300
+  const job = { id, model, engine: wrapped(c, spec), modelPort: entry.port, sharePort: c.sharePort || 8099, timeout, keys: keys().keys }
+  const ascii = JSON.stringify(job).replace(/[\u007f-\uffff]/g, x => `\\u${x.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  const r = spawnSync(...argv(c, [...words, 'launch']), { encoding: 'utf8', input: ascii + '\n', timeout: 40000, windowsHide: true })
+  if (r.status !== 0) fail(`${computer} could not start it:\n${(r.stderr || r.stdout || '').trim()}`)
+  const file = path.join(AWAY_DIR, `${computer}__${model}.json`)
+  fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '', { mode: 0o600 })
+  for (const old of ['stop', 'share']) fs.rmSync(`${file}.${old}`, { force: true })
+  write(file, { kind: 'away', named: true, id, computer, model, port: entry.port, target: c, words, log, started: Date.now() })
+  const p = stayInTouch(file)
+  let got
+  await until(p, log, timeout + 20, async () => {
+    if (running().find(x => x.pid === p.pid)?.phase !== 'running') return false
+    got = await info(`http://127.0.0.1:${entry.port}`).catch(() => null)
+    return !!got
+  }, `Starting ${model} on ${computer}`)
+  console.log(`${model} is running on ${computer}${got.ctx ? ` with ${got.ctx.toLocaleString('en-US')} tokens of context` : ''}.\n  Address on this computer: ${localUrl(entry)}   (for apps: ${localUrl(entry)}/v1)\n  ${computer} runs it by itself until you stop it, so you can close this computer.`)
+  return running().find(r => r.pid === p.pid)
 }
 async function stopServer(r) {
   for (const s of running()) if (s.kind === 'share' && s.computer === r.computer && s.model === r.model) await end(s)
@@ -228,38 +251,38 @@ async function revive() {
   for (const f of lost) stayInTouch(f)
   for (let i = 0; lost.length && i < 40 && !lost.every(f => !fs.existsSync(f) || running().some(r => r.entry === f && r.connected)); i++) await sleep(200)
 }
-/** share --for: the other computer runs the model, the key checker and the address by itself until the time is up. */
-async function shareAway(cfg, model, { for: time, private: mine, replace, alongside: _a, ...settings }, rest, on) {
-  const { computer, entry } = resolve(cfg, model, on), c = cfg.computers[computer]
+/** Tells the computer that runs a model to share it, to take it offline, or when to end. The model goes on meanwhile. */
+async function setShare(r, { mode = '', seconds }) {
+  const n = crypto.randomUUID(), file = `${r.entry}.share`, t0 = Date.now(), now = () => running().find(x => x.pid === r.pid)
+  let cancelled = false, note = false
+  const onInt = () => { cancelled = true }
+  write(file, { n, mode, seconds })
+  process.on('SIGINT', onInt); process.on('SIGTERM', onInt); process.on('message', onInt)
+  try {
+    for (;;) {
+      const x = now(), s = Math.round((Date.now() - t0) / 1000)
+      if (!x) fail(`${r.model} stopped on ${r.computer}. Log: ${r.log}`)
+      if (x.share === n && x.done) { if (x.error) fail(`${r.model} runs, but it could not go online: ${x.error}`); return x }
+      if (!x.connected && s > 15) {
+        if (mode) { fs.rmSync(file, { force: true }); fail(`${r.computer} cannot be reached right now, so nothing was changed.`) }
+        fail(`${r.computer} cannot be reached, so ${r.model} is STILL ONLINE there. It goes offline as soon as this computer can reach it.`)
+      }
+      if (mode && (cancelled || s > 200)) { write(file, { n: crypto.randomUUID(), mode: '' }); fail(cancelled ? 'Cancelled. The model goes on, without being shared.' : `Going online took too long. Log: ${r.log}`) }
+      if (!mode && s > 60) fail(`${r.computer} did not confirm that ${r.model} is offline. Log: ${r.log}`)
+      const link = mode && tail(r.log, 60).match(/https:\/\/login\.tailscale\.com\/\S+/)
+      if (link && !note) { note = true; console.log(`\nTailscale needs your approval once. Open this, approve, and wait here:\n  ${link[0]}`) }
+      await sleep(300)
+    }
+  } finally { process.off('SIGINT', onInt); process.off('SIGTERM', onInt); process.off('message', onInt) }
+}
+/** Takes a model offline that goes on running. */
+const offline = r => r.kind === 'away' ? setShare(r, {}) : end(r, true)
+function duration(time) {
   const [, n, unit] = String(time).match(/^(\d{1,4})([smhd])$/) || fail('--for needs a time, such as 30m, 8h or 2d.')
-  const seconds = n * { s: 1, m: 60, h: 3600, d: 86400 }[unit]
-  if (!seconds || seconds > 7 * 86400) fail('--for can be at most 7d.')
-  if (!c.ssh) fail('--for is for a model on another computer. When this computer is closed, its own models stop too.')
-  needKey()
-  const { command, stop } = fill(entry, settings), words = gateway(computer, c)
-  await makeRoom(computer, entry.port, replace)
-  const spec = { command: [command, extraArgs(rest, isWin(c))].filter(Boolean).join(' '), stop, port: entry.port, cwd: entry.cwd, env: entry.env, background: entry.background }
-  const id = crypto.randomUUID(), timeout = entry.timeout || 300
-  const job = { id, model, engine: wrapped(c, spec), modelPort: entry.port, sharePort: c.sharePort || 8099, mode: mine ? '--tailnet' : '--funnel', seconds, timeout, keys: keys().keys }
-  const ascii = JSON.stringify(job).replace(/[\u007f-\uffff]/g, x => `\\u${x.charCodeAt(0).toString(16).padStart(4, '0')}`)
-  const r = spawnSync(...argv(c, [...words, 'launch']), { encoding: 'utf8', input: ascii + '\n', timeout: 40000, windowsHide: true })
-  if (r.status !== 0) fail(`${computer} could not start it (it needs Python 3):\n${(r.stderr || r.stdout || '').trim()}`)
-  const log = logFile(computer, model), file = path.join(AWAY_DIR, `${computer}.json`)
-  fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, '', { mode: 0o600 })
-  fs.rmSync(`${file}.stop`, { force: true })
-  write(file, { kind: 'away', id, computer, model, port: entry.port, private: !!mine, target: c, words, log, started: Date.now() })
-  const p = stayInTouch(file)
-  let note = false, got
-  await until(p, log, timeout + 200, async () => {
-    const link = tail(log, 60).match(/https:\/\/login\.tailscale\.com\/\S+/)
-    if (link && !note) { note = true; console.log(`\nTailscale needs your approval once. Open this, approve, and wait here:\n  ${link[0]}`) }
-    got = running().find(x => x.pid === p.pid)
-    return got?.phase === 'online'
-  }, `Starting ${model} on ${computer}`)
-  console.log(`${mine ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'} until ${when(got.until)}: ${got.url}/v1\nModel name for apps: llm-fleet   (now ${model})\n${computer} runs this by itself, so you can close this computer. Take it offline sooner with: llm-fleet stop`)
+  return n * { s: 1, m: 60, h: 3600, d: 86400 }[unit] || fail('--for needs a time, such as 30m, 8h or 2d.')
 }
 async function endAway(r, quiet) {
-  if (!quiet) console.log(`Taking ${r.model} offline and stopping it on ${r.computer}...`)
+  if (!quiet) console.log(`Stopping ${r.model} on ${r.computer}${r.url ? ' and taking it offline' : ''}...`)
   fs.writeFileSync(`${r.entry}.stop`, '')
   for (let i = 0; i < 250; i++) {
     const now = running().find(x => x.pid === r.pid)
@@ -271,20 +294,30 @@ async function endAway(r, quiet) {
     if (i > 75 && !now.connected) break
     await sleep(200)
   }
-  fail(`${r.computer} cannot be reached, so ${r.model} is STILL ONLINE there. It will be stopped as soon as this computer can reach it${r.until ? `, and it ends by itself at ${when(r.until)} in any case` : ''}.`)
+  fail(`${r.computer} cannot be reached, so ${r.model} is ${r.url ? 'STILL ONLINE' : 'still running'} there. It will be stopped as soon as this computer can reach it${r.until ? `, and it ends by itself at ${when(r.until)} in any case` : ''}.`)
 }
 async function share(cfg, model, flags, rest, on) {
-  if (flags.for !== undefined) return shareAway(cfg, model, flags, rest, on)
-  const { computer } = resolve(cfg, model, on), c = cfg.computers[computer]
-  const away = running().find(r => r.kind === 'away' && r.computer === computer)
-  if (away && !flags.replace) fail(`${away.model} is already shared from ${computer}, which runs it by itself. Add --replace to stop it first.`)
+  const { computer } = resolve(cfg, model, on), c = cfg.computers[computer], { for: time, ...others } = flags, seconds = time === undefined ? undefined : duration(time)
+  if (time !== undefined && !c.ssh) fail('--for is for a model on another computer. When this computer is closed, its own models stop too.')
+  const away = running().find(r => r.kind === 'away' && r.computer === computer && r.model === model)
+  if (away && !away.named && !flags.replace) fail(`${model} is already shared from ${computer}, by an older version of llm-fleet. Add --replace to restart it with this one.`)
   const old = running().find(r => r.kind === 'share' && r.computer === computer)
   if (old && old.model === model && !flags.replace) return console.log(`${model} is already shared at ${old.url || 'its address'}`)
   needKey()
+  let server
+  if (c.ssh) {
+    server = await start(cfg, model, others, rest, on)
+    if (server.kind === 'away') {
+      for (const r of running()) if (shared(r) && r.computer === computer && r.model !== model) await offline(r)
+      const r = await setShare(server, { mode: flags.private ? '--tailnet' : '--funnel', seconds })
+      return console.log(`${flags.private ? 'Reachable from your own Tailscale devices' : 'Online for anyone with a key'}${r.until ? ` until ${when(r.until)}` : ''}: ${r.url}/v1\nModel name for apps: llm-fleet   (always the model you are sharing, now ${model})\n${computer} runs this by itself${r.until ? '' : ' until you stop it'}, so you can close this computer. Stop it with: llm-fleet stop`)
+    }
+  }
+  if (seconds) fail(`--for needs Python 3 on ${computer}, so that it can run the model by itself.`)
   const words = gateway(computer, c)
   const works = spawnSync(...argv(c, [...words, 'list']), { encoding: 'utf8', input: '', timeout: 40000, windowsHide: true })
   if (works.status !== 0) fail(`The key checker does not run on ${computer} (it needs Python 3):\n${(works.stderr || works.stdout || '').trim()}`)
-  const server = await start(cfg, model, flags, rest, on)
+  server ||= await start(cfg, model, flags, rest, on)
   for (const r of running()) if (r.kind === 'share' && r.computer === computer) await end(r)
   const log = logFile(computer, 'share')
   const p = supervise({ kind: 'share', computer, model, private: !!flags.private, log,
@@ -314,12 +347,12 @@ async function status(cfg) {
   }
   for (const s of all) if (s.kind === 'share' && !servers.some(r => r.computer === s.computer && r.model === s.model)) console.log(`${s.computer}: still shared at ${s.url}, but its model has stopped. Run: llm-fleet stop`)
   for (const r of all.filter(r => r.kind === 'away')) {
-    const left = r.until ? `${when(r.until)}` : 'its time is up', up = r.connected && await info(localUrl(r)).catch(() => null)
-    console.log(`${r.model} on ${r.computer}: ${r.phase === 'online' || r.until ? `shared by itself until ${left}` : 'starting'}${up?.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}`)
-    if (!r.connected) console.log(`  ${r.computer} cannot be reached right now, so this may be out of date`)
-    else console.log(`  this computer: ${localUrl(r)}/v1`)
-    if (r.url) console.log(`  ${r.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${r.url}/v1`)
-    if (!hasKeys(r, keys().id)) console.log(`  your latest key change has NOT reached ${r.computer} yet`)
+    const up = r.connected && await info(localUrl(r)).catch(() => null), min = Math.round((Date.now() - r.started) / 60000)
+    console.log(`${r.model} on ${r.computer}: ${!r.connected ? 'cannot be reached right now, so this may be out of date' : r.phase === 'starting' || !up ? 'starting or not answering' : `running, ${min} min${up.ctx ? `, ${up.ctx.toLocaleString('en-US')} tokens of context` : ''}`}${r.until ? `, until ${when(r.until)}` : ''}`)
+    if (r.connected) console.log(`  this computer: ${localUrl(r)}/v1`)
+    console.log(r.url ? `  ${r.private ? 'your Tailscale devices' : 'PUBLIC, key needed'}: ${r.url}/v1` : '  not shared')
+    if (r.error) console.log(`  could not go online: ${r.error}`)
+    if (r.url && !hasKeys(r, keys().id)) console.log(`  your latest key change has NOT reached ${r.computer} yet`)
     if (fs.existsSync(`${r.entry}.stop`)) console.log('  it will be stopped as soon as it can be reached')
   }
   const remote = Object.entries(cfg.computers).filter(([, c]) => c.url), sec = secrets()
@@ -416,7 +449,13 @@ async function computer(cfg, [cmd, name], flags) {
   if (cmd === 'default') { if (cfg.computers[name].url) fail('The default must be a computer that runs models.'); cfg.default = name; save(cfg); return console.log(`${name} is now the default.`) }
   if (cmd === 'remove') {
     if (name === 'local') fail('This computer is always in the list.')
-    if (running().some(r => r.computer === name)) fail(`Something is running on ${name}. Stop it first.`)
+    const left = running().filter(r => r.computer === name)
+    if (left.some(r => r.kind !== 'away' || r.connected)) fail(`Something is running on ${name}. Stop it first.`)
+    for (const r of left) {          // out of reach, maybe for good
+      console.log(`${r.model} may still be running${r.url ? ' and ONLINE' : ''} on ${name}, which cannot be reached. This computer no longer keeps track of it.`)
+      try { process.kill(r.pid, 'SIGKILL') } catch {}
+      for (const f of [r.entry, `${r.entry}.stop`, `${r.entry}.share`, r.file]) fs.rmSync(f, { force: true })
+    }
     delete cfg.computers[name]
     for (const [m, v] of Object.entries(cfg.models)) { delete v.on?.[name]; if (!Object.keys(v.on || {}).length) delete cfg.models[m] }
     if (cfg.default === name) cfg.default = 'local'
@@ -508,7 +547,7 @@ async function key([cmd, name, ...more], on, json) {
     all[name] = { sha256: crypto.createHash('sha256').update(k).digest('hex'), added: new Date().toLocaleDateString('sv') }
     console.log(`Key for ${name} (shown only once, save it now):\n${k}\n`)
   } else delete all[name]
-  const { id } = saveKeys(all), shares = running().filter(r => r.kind !== 'server')
+  const { id } = saveKeys(all), shares = running().filter(shared)
   const late = []
   for (const s of shares) {
     const end = Date.now() + 10000
@@ -532,7 +571,7 @@ async function menu(cfg) {
   }
   // loaded only here, so the other commands start as fast as before
   const { screen } = await drawing('./screen.js')
-  await screen(cfg, { ...tools(cfg), code, end, monitor: () => monitor(cfg) })
+  await screen(cfg, { ...tools(cfg), code, offline, monitor: () => monitor(cfg) })
 }
 /** Loads a screen with the fast version of React. Programs started from there must not see that setting. */
 async function drawing(file) {
@@ -551,7 +590,7 @@ async function monitor(cfg, json) {
 const printJson = data => console.log(JSON.stringify(data, null, 2))
 /** Without a name: the only model running. Without a computer: where that model runs now. */
 function runningFirst(words, on) {
-  const live = running().filter(r => r.kind === 'server' && (!words.length || r.model === words[0]) && (!on || r.computer === on))
+  const live = running().filter(r => r.kind !== 'share' && (!words.length || r.model === words[0]) && (!on || r.computer === on))
   return live.length === 1 && words.length < 2 ? { words: [live[0].model], on: live[0].computer } : { words, on }
 }
 
@@ -605,7 +644,7 @@ export async function main(args) {
     }
     case 'who': {
       only('follow', 'lines', 'json'); if (words.length) fail('Use: llm-fleet who [-f], with --on NAME for another computer.')
-      const sharing = [...new Set(running().filter(r => r.kind !== 'server').map(r => r.computer))]
+      const sharing = [...new Set(running().filter(shared).map(r => r.computer))]
       if (!on && sharing.length > 1) fail(`You are sharing from: ${sharing.join(', ')}. Choose one with --on NAME.`)
       const name = on ?? sharing[0] ?? cfg.default, c = cfg.computers[name]
       if (!c || c.url) fail('Choose a computer with --on NAME.')

@@ -57,6 +57,8 @@ export function askToEnd(r) {
   if (process.platform === 'win32') return fs.writeFileSync(`${r.file}.stop`, '')
   try { process.kill(r.pid, 'SIGTERM') } catch {}
 }
+/** Can others use it right now? */
+export const shared = r => r.kind === 'share' || (r.kind === 'away' && !!r.url)
 /** Everything started by this program that is still running. */
 export function running() {
   let files = []

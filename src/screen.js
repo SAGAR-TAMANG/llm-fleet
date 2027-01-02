@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { Box, Text, render, useApp, useInput, useStdout } from 'ink'
-import { keys, running, secrets } from './config.js'
+import { keys, running, secrets, shared } from './config.js'
 import { HEIGHT, Logo } from './logo.js'
 import { ago, clean, clock, here, label, short } from './text.js'
 
@@ -18,7 +18,7 @@ export function rows(cfg, runs) {
     const places = [...new Set([...Object.keys(on), ...mine.map(r => r.computer)])]
     if (!places.length) continue
     out.push({ id: `model ${model}`, model, places, first: mine[0]?.computer ?? (places.includes(cfg.default) ? cfg.default : places[0]),
-      at: Object.fromEntries(places.map(c => [c, { port: on[c]?.port, run: mine.find(r => r.computer === c), share: runs.find(r => r.kind === 'share' && r.computer === c && r.model === model) }])) })
+      at: Object.fromEntries(places.map(c => [c, { port: on[c]?.port, run: mine.find(r => r.computer === c), share: runs.find(r => shared(r) && r.computer === c && r.model === model) }])) })
   }
   for (const [name, c] of Object.entries(cfg.computers)) if (c.url) out.push({ id: `address ${name}`, remote: name, url: c.url, places: [name], first: name, at: {} })
   return out
@@ -64,7 +64,7 @@ function Screen({ cfg, tools, leave }) {
   }
   const offline = async () => {
     setPanel(null); setNote(null); setBusy({ what: `Taking ${row.model} offline`, since: Date.now(), out: '', fixed: true })
-    try { await tools.end(share, true); setNote({ text: `${row.model} is offline. It still runs on ${label(where(row))}.` }) }
+    try { await tools.offline(share); setNote({ text: `${row.model} is offline. It still runs on ${label(where(row))}.` }) }
     catch (e) { setNote({ bad: true, text: e.message }) }
     setBusy(null)
   }
@@ -73,14 +73,14 @@ function Screen({ cfg, tools, leave }) {
   const power = () => {
     if (row.remote) return
     const c = label(where(row))
-    if (run) return choose(`Stop ${row.model} on ${c}?${share || run.kind === 'away' ? ' It also goes offline for everyone using it.' : ''}`, [[`Stop ${row.model}`, () => act(`Stopping ${row.model}`, ['stop', ...words])]])
+    if (run) return choose(`Stop ${row.model} on ${c}?${share ? ' It also goes offline for everyone using it.' : ''}`, [[`Stop ${row.model}`, () => act(`Stopping ${row.model}`, ['stop', ...words])]])
     const others = inTheWay(runs, where(row), spot.port), go = () => act(`Starting ${row.model} on ${c}`, ['start', ...words, ...(others.length ? ['--replace'] : [])])
     if (!others.length) return go()
     choose(`${others.map(r => `${r.model} is running on ${label(r.computer)}`).join(', ')} and has to stop first.`, [[`Stop it and start ${row.model}`, go]])
   }
   const sharing = () => {
     if (row.remote) return
-    if (run?.kind === 'away') return setNote({ text: `${label(where(row))} shares ${row.model} by itself. Stop it with Enter.` })
+    if (run?.kind === 'away' && !run.named) return setNote({ text: `${row.model} was started by an older version, so it can only be stopped, with Enter.` })
     if (share) return choose(`Take ${row.model} offline? It keeps running here for you.`, [['Take it offline', offline]])
     const others = run ? [] : inTheWay(runs, where(row), spot.port)
     const go = extra => () => act(`Sharing ${row.model}`, ['share', ...words, ...extra, ...(others.length ? ['--replace'] : [])])
@@ -128,10 +128,10 @@ function Screen({ cfg, tools, leave }) {
     if (r.remote) { const f = facts.current[r.remote]; return !f ? ['gray', 'looking'] : f.error ? ['red', f.error] : ['green', `answering with ${clean(f.id)}`] }
     const { run, share } = r.at[where(r)], f = run && facts.current[run.pid]
     if (!run) return share ? ['red', 'still shared, but the model has stopped'] : ['gray', '']
-    if (run.kind === 'away' && run.until) return [run.connected ? 'green' : 'yellow', `${run.private ? 'shared with my devices' : 'public'} until ${clock(run.until)}${run.connected ? '' : ', cannot be reached right now'}`]
+    if (run.kind === 'away' && !run.connected) return ['yellow', `${share ? 'shared, but ' : ''}cannot be reached right now`]
     if (f === undefined) return ['green', 'running']
     if (!f) return ['yellow', 'starting or not answering']
-    return ['green', [`${ago(run.started)}`, f.ctx && `${short(f.ctx)} context`, share && (share.private ? 'shared with my devices' : `public, ${people} key${people === 1 ? '' : 's'}`)].filter(Boolean).join(', ')]
+    return ['green', [`${ago(run.started)}`, f.ctx && `${short(f.ctx)} context`, share && (share.private ? 'shared with my devices' : `public, ${people} key${people === 1 ? '' : 's'}`), run.until && `until ${new Date(run.until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`].filter(Boolean).join(', ')]
   }
   const keysHint = (...k) => h(Box, { flexWrap: 'wrap', columnGap: 3 }, ...k.filter(Boolean).map(t => h(Text, { key: t, dimColor: true }, t)))
 
@@ -146,7 +146,7 @@ function Screen({ cfg, tools, leave }) {
   const logo = cfg.intro !== false && (stdout.rows || 24) >= 20 && (stdout.columns || 80) >= 50
   const room = Math.max(3, (stdout.rows || 24) - 12 - (logo ? HEIGHT : 0)), sel = list.indexOf(row), from = Math.max(0, Math.min(sel - Math.floor(room / 2), list.length - room))
   const fresh = tools.newer()
-  const url = run?.kind === 'away' ? run.url : share?.url
+  const url = share?.url
   return h(Box, { flexDirection: 'column', paddingX: 1 }, logo ? h(Logo, { still, version: tools.version }) : null,
     h(Box, { flexDirection: 'column', marginBottom: 1 }, ...list.slice(from, from + room).map(r => {
       const on = r === row, [color, text] = state(r), idle = color === 'gray'
@@ -158,7 +158,7 @@ function Screen({ cfg, tools, leave }) {
     })),
     fresh && !busy && !panel ? h(Box, { marginBottom: 1 }, h(Text, { color: 'yellow' }, `llm-fleet ${fresh} is available`), h(Text, { dimColor: true }, '   u update')) : null,
     run && !busy && !panel ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, null, `On ${here}: http://127.0.0.1:${run.port}/v1`),
-      url ? h(Text, null, `${(run.kind === 'away' ? run : share).private ? 'My devices' : 'Public'}: ${url}/v1`) : null) : null,
+      url ? h(Text, null, `${share.private ? 'My devices' : 'Public'}: ${url}/v1`) : null) : null,
     busy ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, { color: 'yellow' }, `${busy.what}... ${Math.round((Date.now() - busy.since) / 1000)}s`), busy.out ? h(Text, null, busy.out) : null) : null,
     note && !busy && !panel ? h(Box, { marginBottom: 1 }, h(Text, { color: note.bad ? 'red' : 'green' }, note.text)) : null,
     panel ? h(Box, { flexDirection: 'column', marginBottom: 1 }, h(Text, { bold: true }, panel.title), ...panel.options.map(([t], i) => h(Text, { key: i, color: i === panel.at ? 'cyan' : undefined }, `${i === panel.at ? '❯' : ' '} ${t}`))) : null,
