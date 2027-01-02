@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url)), bin = path.join(here, '..', 'bin', 'llm-fleet.js')
 const freePort = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
 const wait = async (f, ms = 45000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)) } return false }
-async function setup(t) {
+async function setup(t, more = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-away-')), far = path.join(home, 'far'), fake = path.join(home, 'bin'), offline = path.join(home, 'offline')
   const [port, sharePort] = [await freePort(), await freePort()]
   fs.mkdirSync(fake)
@@ -20,7 +20,7 @@ async function setup(t) {
   tool('ssh', `[ -e '${offline}' ] && exit 255\nwhile [ "$1" != -- ]; do shift; done; shift 2\necho $$ >> '${home}/ssh.pids'\nexec bash -c "$*"`)
   tool('scp', `[ -e '${offline}' ] && exit 255\ncp "\${@: -2:1}" "$(echo "\${@: -1}" | sed 's/^[^:]*://')"`)
   tool('tailscale', `if [ "$1" = status ]; then echo '{"Self":{"DNSName":"far.test."}}'; exit; fi\necho 'Available on the internet:'; exec sleep 6${port}`)
-  const env = { ...process.env, LLM_FLEET_HOME: path.join(home, 'near'), PATH: `${fake}:${process.env.PATH}` }
+  const env = { ...process.env, ...more, LLM_FLEET_HOME: path.join(home, 'near'), PATH: `${fake}:${process.env.PATH}` }
   const cli = (...a) => new Promise(ok => { const p = execFile(process.execPath, [bin, ...a], { env, timeout: 90000 }, (e, out, err) => ok({ code: p.exitCode, out: out + err })); p.stdin.end() })
   fs.mkdirSync(env.LLM_FLEET_HOME)
   const entry = mode => ({ on: { far: { port, command: `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} big ${mode}` } } })
@@ -28,11 +28,13 @@ async function setup(t) {
   const ask = (p, k) => fetch(`http://127.0.0.1:${p}/v1/models`, { headers: k ? { authorization: `Bearer ${k}` } : {} }).then(r => r.status, () => 0)
   const state = () => JSON.parse(fs.readFileSync(path.join(far, 'host.json'), 'utf8'))
   const near = () => JSON.parse(fs.readFileSync(path.join(env.LLM_FLEET_HOME, 'run', 'far__away.json'), 'utf8'))
+  near.home = env.LLM_FLEET_HOME
+  const past = () => { try { return fs.readFileSync(path.join(env.LLM_FLEET_HOME, 'history', 'far__big.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)) } catch { return [] } }
   // what closing the lid does: nothing of this computer's side is left
   const cut = () => { fs.writeFileSync(offline, ''); for (const p of fs.readFileSync(path.join(home, 'ssh.pids'), 'utf8').trim().split('\n')) try { process.kill(Number(p), 'SIGKILL') } catch {} }
   const key = async n => (await cli('key', 'add', n)).out.match(/sk-local-\S+/)?.[0]
   t.after(async () => { fs.rmSync(offline, { force: true }); await cli('stop'); await wait(async () => await ask(port) === 0); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-  return { port, cli, key, cut, offline, far, state, near, model: () => ask(port), shared: k => ask(sharePort, k) }
+  return { port, cli, key, cut, offline, far, state, near, past, model: () => ask(port), shared: k => ask(sharePort, k) }
 }
 
 describe('share --for', { concurrency: true, skip: process.platform === 'win32' && 'the stand-ins for ssh, scp and tailscale are shell scripts' }, () => {
@@ -59,6 +61,19 @@ test('goes on without this computer, and catches up on keys and stop', async t =
   fs.rmSync(offline); assert.ok(await wait(async () => await model() === 0 && await shared(anna) === 0), 'the stop arrives too')
   assert.ok(await wait(() => state().phase === 'ended')); assert.equal(state().reason, 'stopped'); assert.ok(!fs.existsSync(path.join(far, 'host-keys.json')))
   assert.ok(await wait(async () => /Nothing is running/.test((await cli('status')).out)))
+})
+test('the other computer counts what its time goes to, and this one collects it, also after the end', async t => {
+  const { cli, key, cut, offline, far, near, model, past } = await setup(t, { LLM_FLEET_HISTORY_EVERY: '0.2' }); await key('anna')
+  const sum = () => past().reduce((a, x) => a + (x.writing || 0), 0), times = () => past().map(x => x.t)
+  let r = await cli('share', 'big', '--for', '20s'); assert.equal(r.code, 0, r.out)
+  assert.ok(await wait(() => past().length > 1), 'collected while connected'); cut(); await wait(() => !near().connected)
+  const before = past().length; assert.ok(await wait(async () => await model() === 0), 'over, and this computer did not see it')
+  const there = fs.readFileSync(path.join(far, 'host-history.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  assert.ok(there.length > before + 3, `${there.length} there, ${before} here`)
+  await wait(() => JSON.parse(fs.readFileSync(path.join(far, 'host.json'), 'utf8')).phase === 'ended'); fs.rmSync(offline)
+  const all = fs.readFileSync(path.join(far, 'host-history.jsonl'), 'utf8').trim().split('\n').length
+  assert.ok(await wait(() => past().length >= all), `${past().length} of ${all} arrived`); assert.equal(new Set(times()).size, all, 'each one once'); assert.ok(sum() > 5, String(sum()))
+  assert.ok(await wait(async () => /Nothing is running/.test((await cli('status')).out))); assert.doesNotMatch(fs.readFileSync(path.join(near.home, 'logs', 'far__big.log'), 'utf8'), /gateway: history/)
 })
 test('ends by itself when the time is up, even if this computer never comes back', async t => {
   const { cli, key, cut, state, model, shared } = await setup(t), k = await key('anna')

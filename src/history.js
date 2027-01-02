@@ -1,4 +1,5 @@
-// What a model spent its time on: a small count every minute, kept for two days on this computer.
+// What a model spent its time on: a small count every minute, kept for two days on this computer. With `share --for`
+// the other computer counts, and away.js collects it.
 // Only seconds are written down, never who asked or what. `llm-fleet monitor` draws them.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,25 +18,29 @@ function tidy() {
   const dir = path.join(DATA_DIR, 'history')
   try { for (const f of fs.readdirSync(dir)) if (Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > KEEP) fs.rmSync(path.join(dir, f), { force: true }) } catch {}
 }
+const cleaned = {}
+/** Writes counts down. Once an hour also deletes what is too old. */
+export function add(computer, model, counts) {
+  const file = historyFile(computer, model), now = Date.now(), text = list => list.map(x => `${JSON.stringify(x)}\n`).join('')
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    if (now - (cleaned[file] || 0) > 36e5) {
+      cleaned[file] = now; tidy()
+      fs.writeFileSync(`${file}.tmp`, text(readHistory(file, now - KEEP)), { mode: 0o600 })
+      fs.renameSync(`${file}.tmp`, file)
+    }
+    fs.appendFileSync(file, text(counts), { mode: 0o600 })
+  } catch {}          // a full disk must not stop the model
+}
 /** Looks at a running model now and then, and writes one line a minute. Returns a function that ends it.
  *  Engines may log every question, so it asks less often when a model has been idle for five minutes, and hardly at all
  *  when the engine does not say what it is doing. */
 export function record(computer, model, port, { every = 10000, flush = 60000, ask = before => engine(`http://127.0.0.1:${port}`, before) } = {}) {
-  const file = historyFile(computer, model)
-  let before, count = {}, from = Date.now(), cleaned = 0, wait = every, idle = 0, timer, over = false
+  let before, count = {}, from = Date.now(), wait = every, idle = 0, timer, over = false
   const save = () => {
-    const t = from, some = Object.keys(count).length, line = `${JSON.stringify({ t, ...count })}\n`
+    const counts = { t: from, ...count }, some = Object.keys(count).length
     count = {}; from = Date.now()
-    if (!some) return
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-      if (from - cleaned > 36e5) {          // once an hour, without the lines that are too old
-        cleaned = from; tidy()
-        fs.writeFileSync(`${file}.tmp`, readHistory(file, from - KEEP).map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
-        fs.renameSync(`${file}.tmp`, file)
-      }
-      fs.appendFileSync(file, line, { mode: 0o600 })
-    } catch {}          // a full disk must not stop the model
+    if (some) add(computer, model, [counts])
   }
   const look = async () => {
     if (Date.now() - from > flush + 2 * wait + 4 * every) { count = {}; from = Date.now() }          // this computer slept

@@ -71,7 +71,8 @@ turn, state, waiting = threading.Lock(), threading.Lock(), {}
 
 
 # files of a host, next to this one
-F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG = (os.path.join(HERE, "host" + x) for x in (".json", "-job.json", "-keys.json", "-stop", ".log"))
+F_STATE, F_JOB, F_KEYS, F_STOP, F_LOG, F_PAST = (os.path.join(HERE, "host" + x) for x in (".json", "-job.json", "-keys.json", "-stop", ".log", "-history.jsonl"))
+EVERY = float(os.environ.get("LLM_FLEET_HISTORY_EVERY", "10"))      # seconds between two looks at what the model does
 
 
 def put(path, obj):
@@ -96,6 +97,75 @@ def get(path):
         except (FileNotFoundError, ValueError):
             return None
     return None
+
+
+def work():
+    """What the model's time goes to right now: reading, writing, idle or busy. None when the engine does not say.
+    The same as work() in samples.js."""
+    def ask(path):
+        c = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=4)
+        try:
+            c.request("GET", path)
+            r = c.getresponse()
+            text = r.read().decode("utf-8", "replace")
+            if r.status != 200:
+                return None
+            try:
+                return json.loads(text)
+            except ValueError:
+                return text
+        finally:
+            c.close()
+
+    m = ask("/metrics")
+    if isinstance(m, dict) and isinstance(m.get("live"), dict):
+        live = m["live"]
+        if live.get("state") in ("idle", "ready", None):
+            return "idle"
+        return "busy" if live.get("generated") is None else "writing" if live["generated"] else "reading"
+    if isinstance(m, str) and re.search(r"^splash_", m, re.M):
+        busy = re.search(r"^splash_frontend_active (\S+)$", m, re.M)
+        return "busy" if busy and float(busy[1]) else "idle"
+    slots = ask("/slots")
+    if not isinstance(slots, list):
+        return None
+    on = [s for s in slots if s.get("is_processing")]
+    if not on:
+        return "idle"
+    first = [s.get("next_token") for s in on]
+    first = [(x[0] if x else None) if isinstance(x, list) else x for x in first]
+    return "writing" if any((x or {}).get("n_decoded") for x in first) else "reading"
+
+
+def record(ended):
+    """Writes down once a minute how many seconds went to what, like history.js does on the computer that starts models.
+    Nothing else is kept: no names and no prompts."""
+    count, start, wait, idle = {}, time.time(), EVERY, 0
+
+    def save():
+        if count:
+            try:
+                with open(F_PAST, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": round(start * 1000), **count}) + "\n")
+            except OSError:
+                pass            # a full disk must not stop the model
+        count.clear()
+
+    while not ended.wait(wait):
+        passed = min(wait, 3 * EVERY)
+        try:
+            now = work()
+            if now:
+                count[now] = round(count.get(now, 0) + passed, 3)
+            idle = idle + passed if now == "idle" else 0
+            # engines may log every question, so ask less when little happens, and hardly at all when it does not say
+            wait = min(2 * wait, 60 * EVERY) if not now else 3 * EVERY if idle >= 300 else EVERY
+        except Exception:
+            wait = EVERY        # still starting
+        if time.time() - start >= 6 * EVERY:
+            save()
+            start = time.time()
+    save()
 
 
 class Gone(Exception):
@@ -354,6 +424,7 @@ def launch():
         sys.exit(f"{old['model']} is already being shared from that computer by itself.")
     if os.path.exists(F_STOP):
         os.remove(F_STOP)
+    open(F_PAST, "w").close()       # being there tells attend() that this host counts
     put(F_KEYS, job.pop("keys"))
     put(F_JOB, job)
     put(F_STATE, {"id": job["id"], "model": job["model"], "phase": "starting", "beat": time.time()})
@@ -381,6 +452,9 @@ def host():
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)
     engine = subprocess.Popen(job["engine"], stdin=subprocess.PIPE, **QUIET)
     ts = srv = None
+    over = threading.Event()
+    past = threading.Thread(target=record, args=(over,), daemon=True)
+    past.start()
     beat, end = [0], [time.monotonic() + job["timeout"], float("inf")]
 
     def say(line):
@@ -450,6 +524,8 @@ def host():
         reason = f"{type(e).__name__}: {e}"
     finally:
         print(f"gateway: going offline ({reason})", flush=True)
+        over.set()
+        past.join(10)
         if ts and ts.poll() is None:
             ts.terminate()
             ts.wait()
@@ -478,7 +554,7 @@ def host():
 
 
 def attend(want):
-    heard, out = [time.monotonic()], threading.Lock()
+    heard, out, since = [time.monotonic()], threading.Lock(), []
 
     def tell(text):
         with out:
@@ -495,9 +571,36 @@ def attend(want):
                     tell(f"gateway: using key list {new['id']}")
                 except Exception as e:
                     tell(f"gateway: could not use the key list ({type(e).__name__})")
+            elif line.startswith("history "):       # the last time it already has
+                since[:] = [float(line[8:])]
             elif line.strip() == "stop":
                 open(F_STOP, "w").close()
         os._exit(0)
+
+    size = [-1]
+
+    def history():
+        """Sends what was recorded after the time asked for. The first answer comes even when there is nothing yet."""
+        try:
+            now = os.path.getsize(F_PAST)
+            if not since or now == size[0]:
+                return
+            new = []
+            with open(F_PAST, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        x = json.loads(line)
+                    except ValueError:
+                        continue
+                    if x["t"] > since[0]:
+                        new.append(x)
+        except OSError:
+            return
+        for i in range(0, len(new) or size[0] < 0, 200):
+            tell("gateway: history " + json.dumps(new[i:i + 200]))
+        if new:
+            since[0] = new[-1]["t"]
+        size[0] = now
 
     first = get(F_STATE)
     if not first or first["id"] != want:
@@ -519,6 +622,12 @@ def attend(want):
             last, changed = s["beat"], time.monotonic()
         if s["phase"] != "ended" and time.monotonic() - changed > 30:
             s.update(phase="ended", reason="it ended unexpectedly, for example because that computer restarted")
+        if s["phase"] == "ended":       # the other side leaves when it hears this, so the history goes first
+            for _ in range(20):
+                if since:
+                    break
+                time.sleep(0.1)
+        history()
         if (s["phase"], s.get("url")) != seen:
             seen = s["phase"], s.get("url")
             tell("gateway: state " + json.dumps({k: s.get(k) for k in ("phase", "url", "left", "reason", "still")}))
