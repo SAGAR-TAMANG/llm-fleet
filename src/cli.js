@@ -3,7 +3,6 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import readline from 'node:readline/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { AWAY_DIR, CONFIG, DATA_DIR, RUN_DIR, NAME, RESERVED, fail, keys, load, read, save, saveKeys, secrets, saveSecrets, running, write } from './config.js'
@@ -332,11 +331,25 @@ async function stop(cfg, model, on) {
   for (const r of all.filter(r => r.kind !== 'share')) await end(r)
   console.log('Stopped.')
 }
-async function ask(q, hidden) {
-  if (!process.stdin.isTTY) { let t = ''; for await (const d of process.stdin) t += d; return t.trim() }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true })
-  if (hidden) { process.stdout.write(q); rl._writeToOutput = () => {} }
-  try { return (await rl.question(hidden ? '' : q)).trim() } finally { rl.close(); if (hidden) console.log() }
+/** Asks for a secret. Shows a * for each character, never the character. */
+async function askSecret(q) {
+  const { stdin, stdout } = process
+  if (!stdin.isTTY) { let t = ''; for await (const d of stdin) t += d; return t.trim() }
+  stdin.setRawMode(true); stdin.setEncoding('utf8'); stdout.write(q)
+  let text = ''
+  try {
+    return await new Promise((ok, no) => {
+      stdin.on('data', d => {
+        for (const ch of d.replace(/\x1b(\[[0-9;?]*[ -/]*[@-~]|O.)?/g, '')) {          // arrow keys and the like
+          if (ch === '\r' || ch === '\n') return ok(text.trim())
+          if (ch === '\x03' || ch === '\x04') return no(Object.assign(new Error('Cancelled. Nothing was added.'), { expected: true }))
+          if (ch === '\x7f' || ch === '\b') { if (text) { text = text.slice(0, -1); stdout.write('\b \b') } }
+          else if (ch === '\x15') { stdout.write('\b \b'.repeat(text.length)); text = '' }
+          else if (ch >= ' ') { text += ch; stdout.write('*') }
+        }
+      })
+    })
+  } finally { stdin.setRawMode(false); stdin.removeAllListeners('data'); stdin.pause(); stdout.write('\n') }
 }
 async function code(cfg, words, rest, on) {
   let model = words[0], url, key = 'local', own
@@ -379,9 +392,10 @@ async function computer(cfg, [cmd, name], flags) {
     if (flags.url) {
       const url = flags.url.replace(/\/+$/, '').replace(/\/v1$/, '')
       if (!/^https:\/\/[^\s/]+|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) fail('The address must start with https:// (or be on this computer).')
-      const key = await ask('Key (hidden while you type, Enter for none): ', true)
+      const key = await askSecret('Paste the key they gave you, then press Enter (just Enter if there is none): ')
       cfg.computers[name] = { url }; save(cfg)
       if (key) saveSecrets({ ...secrets(), [name]: key })
+      if (process.stdout.isTTY) console.log('Checking the address...')
       const r = await info(url, key, 15000).then(i => `It answers with ${i.id}.`, e => e.status === 401 ? 'But the key was refused.' : 'It is not answering right now.')
       return console.log(`Added ${name}. ${r}\nUse it with: llm-fleet code --${name}`)
     }

@@ -19,8 +19,8 @@ async function setup(models) {
   const entry = (name, port, mode = '') => ({ port, command: `exec '${process.execPath}' '${path.join(here, 'fake-server.js')}' {port} ${name} ${mode}` })
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(models(entry, a, b, home)))
   const cli = (...x) => spawnSync(process.execPath, [bin, ...x], { env, encoding: 'utf8', input: '', timeout: 60000 })
-  const screen = steps => new Promise(ok => {
-    const p = spawn('python3', [path.join(here, 'terminal.py'), JSON.stringify(steps), process.execPath, bin], { env }); let out = ''
+  const screen = (steps, args = []) => new Promise(ok => {
+    const p = spawn('python3', [path.join(here, 'terminal.py'), JSON.stringify(steps), process.execPath, bin, ...args], { env }); let out = ''
     p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d }); p.on('close', code => ok({ code, out }))
   })
   return { home, a, b, cli, screen }
@@ -95,4 +95,12 @@ test('the monitor shows speed, context and computers, and the screen leads there
   assert.equal(one.state, 'writing'); assert.ok(one.speed > 35 && one.speed < 65, String(one.speed)); assert.equal(one.context, 4096); assert.equal(one.shared, null)
   assert.deepEqual(m.computers.map(c => [c.name, c.online]).sort(), [['friend', false], ['local', true]])
   const { cpu, memory } = m.computers.find(c => c.name === 'local'); assert.ok(cpu >= 0 && cpu <= 100); assert.ok(memory.used > 1e8 && memory.used < memory.total)
+})
+test('adding a shared address asks for the key, and never shows it', async t => {
+  const { home, cli, screen } = await setup(two)
+  const add = ['computer', 'add', 'friend', '--url', 'http://127.0.0.1:9'], saved = () => JSON.parse(fs.readFileSync(path.join(home, 'secrets.json'), 'utf8')).friend
+  let r = await screen([['Paste the key', '\x03']], add)
+  assert.equal(r.code, 1); assert.match(r.out, /Nothing was added/); assert.doesNotMatch(cli('computer', 'list').stdout, /friend/)
+  r = await screen([['Paste the key', 'sk-local-abX'], ['************', '\x7f\x1b[D'], ['', 'c' + ENTER]], add)
+  assert.equal(r.code, 0, r.out); assert.equal(saved(), 'sk-local-abc'); assert.doesNotMatch(r.out, /sk-|abX/); assert.match(r.out, /Checking the address[^]*Added friend/)
 })

@@ -1,6 +1,6 @@
 {
   "name": "llm-fleet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Start, share and use local LLM servers on any of your computers with one command",
   "type": "module",
