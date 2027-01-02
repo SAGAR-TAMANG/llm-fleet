@@ -6,7 +6,7 @@ const ON = ['--on NAME, --NAME', 'which computer; without it, your default one']
 const JSON_FLAG = ['--json', 'one JSON document, for scripts']
 export const COMMANDS = {
   monitor: { about: 'live view: speed, context, graphics cards, who is asking, logs', use: ['monitor'], flags: [['--json', 'one reading as JSON, then end']],
-    more: 'Only reads; it never starts or stops anything. Shortcuts: ↑↓ model, tab requests or log, p pause, ? shortcuts, q quit.', examples: ['monitor', 'monitor --json'] },
+    more: 'Only reads; it never starts or stops anything. Shortcuts: ↑↓ model, tab requests or log, h the last 24 hours, p pause, ? shortcuts, q quit.', examples: ['monitor', 'monitor --json'] },
   status: { about: 'what is running, and where', use: ['status'], flags: [JSON_FLAG], examples: ['status', 'status --json'] },
   start: { about: 'start a model in the background', use: ['start MODEL [-- ENGINE FLAGS]'],
     flags: [ON, ['--replace', 'first stop what is running there'], ['--alongside', 'run it next to another model'], ['--SETTING VALUE', 'the model\'s own settings, see "model list"']],

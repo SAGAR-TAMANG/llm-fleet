@@ -26,6 +26,7 @@ node bin/llm-fleet.js help
 | `src/logo.js` | The name in large letters, and its short intro |
 | `src/monitor.js` | The live monitor; it only reads |
 | `src/samples.js` | Live numbers from engines and computers, also for `--json` |
+| `src/history.js` | Saves what a model spent its time on, for the last 24 hours in the monitor |
 | `src/help.js` | Help for every command, and completion |
 | `src/update.js` | The daily look for a new version, and `update` |
 | `src/supervisor.js` | Background process that keeps one server running |

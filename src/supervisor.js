@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { RUN_DIR, keys, write } from './config.js'
 import { openServer } from './channel.js'
+import { record } from './history.js'
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
 fs.rmSync(process.argv[2])
@@ -32,11 +33,13 @@ if (watch) sendKeys()
 // sharing from a laptop would otherwise end when it goes to sleep
 if (job.kind === 'share' && process.platform === 'darwin') spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {})
 
+const recording = job.kind === 'server' ? record(job.computer, job.model, job.port) : () => {}          // for the 24 hours in the monitor
+
 let stopping = false
 function stop() {
   if (stopping) return
   stopping = true
-  clearInterval(beat); clearInterval(watch)
+  clearInterval(beat); clearInterval(watch); recording()
   child.stdin.end('stop\n')
   setTimeout(() => { fs.writeSync(log, 'LLM_NO_ANSWER\n'); child.kill('SIGTERM') }, 25000)
   setTimeout(() => child.kill('SIGKILL'), 30000)

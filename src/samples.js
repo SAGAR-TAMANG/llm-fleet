@@ -15,7 +15,8 @@ const num = x => x !== null && x !== '' && Number.isFinite(Number(x)) ? Number(x
 /** Strata: /metrics is JSON and already has the speed. */
 export function fromStrata(m) {
   const l = m.live, busy = !['idle', 'ready', undefined, null].includes(l.state), last = m.requests?.at(-1)
-  return { state: busy ? l.phase || l.state : 'idle', busy: busy ? 1 : 0, speed: busy ? num(l.tok_s) : 0, used: busy ? (l.prompt_tokens || 0) + (l.generated || 0) : last && last.prompt_tokens + last.output_tokens,
+  return { state: busy ? l.phase || l.state : 'idle', busy: busy ? 1 : 0, speed: busy ? num(l.tok_s) : 0, reading: busy && !l.generated && l.prompt_total ? { read: l.prompt_read || 0, total: l.prompt_total, left: l.prefill_tok_s_mean ? Math.round((l.prompt_total - (l.prompt_read || 0)) / l.prefill_tok_s_mean) : undefined } : undefined,
+    reused: busy && l.prompt_total ? num(l.reused) : undefined, used: busy ? (l.prompt_tokens || 0) + (l.generated || 0) : last && last.prompt_tokens + last.output_tokens,
     written: busy ? l.generated : undefined, waiting: l.queued || 0, from: busy ? /gateway\.py/.test(l.caller?.client) ? 'shared address' : 'direct' : undefined, requests: m.totals?.requests, tokens: m.totals?.output_tokens, lastSpeed: num(last?.decode_tok_s) }
 }
 /** llama.cpp: /slots counts tokens, so the speed is the difference between two looks. `before` is the previous result. */
@@ -35,7 +36,10 @@ export function fromSplash(text) {
   const at = n => num(text.match(new RegExp(`^${n} (\\S+)$`, 'm'))?.[1]), busy = at('splash_frontend_active') ?? 0
   return { state: busy ? 'working' : 'idle', busy, speed: busy ? undefined : 0, waiting: at('splash_scheduler_queued'), requests: at('splash_requests_completed_total') }
 }
-export async function engine(url, before) {
+/** What its time goes to right now. Undefined when the engine does not say. */
+export const work = e => e.kind === 'other' ? undefined : !e.busy ? 'idle' : e.written === undefined ? 'busy' : e.written ? 'writing' : 'reading'
+export async function engine(url, before) { const e = await ask(url, before); return { ...e, work: work(e) } }
+async function ask(url, before) {
   const m = before?.kind === 'slots' ? null : await get(`${url}/metrics`)
   if (m?.live) return { kind: 'strata', ...fromStrata(m) }
   if (typeof m === 'string' && /^splash_/m.test(m)) return { kind: 'splash', ...fromSplash(m) }
@@ -104,11 +108,11 @@ export function look(cfg, tools, { changed = () => {} } = {}) {
         const url = `http://127.0.0.1:${r.port}`, share = r.kind === 'away' ? r : all.find(s => s.kind === 'share' && s.computer === r.computer && s.model === r.model)
         const [facts, e] = await Promise.all([tools.info(url).catch(() => null), engine(url, seen[r.pid]).catch(() => null)])
         if (e) seen[r.pid] = e
-        const speeds = past[r.pid] ||= []
-        speeds.push(e?.speed || 0); if (speeds.length > 300) speeds.shift()
+        const seconds = past[r.pid] ||= []
+        seconds.push({ work: e?.work, speed: e?.speed || 0 }); if (seconds.length > 60) seconds.shift()
         const { kind, at, count, ...live } = e || {}
         return { id: r.pid, model: r.model, computer: r.computer, port: r.port, url: `${url}/v1`, since: r.started, answering: !!facts, context: facts?.ctx, ...live, state: facts ? live.state || 'running' : 'starting or not answering',
-          shared: share ? { url: share.url && `${share.url}/v1`, who: share.private ? 'my devices' : 'public', until: r.until } : null, speeds }
+          shared: share ? { url: share.url && `${share.url}/v1`, who: share.private ? 'my devices' : 'public', until: r.until } : null, seconds }
       }))
       now.looked = true; now.models = fresh; now.people = Object.keys(keys().keys).length
       // the list of requests stays on the computer that shares
@@ -134,7 +138,7 @@ export async function snapshot(cfg, tools, full) {
     await new Promise(ok => setTimeout(ok, full ? 2200 : 0))
     while (Date.now() < end && (!known() || !l.now.looked)) await new Promise(ok => setTimeout(ok, 100))
     return {
-      models: l.now.models.map(({ id, speeds, since, shared, ...m }) => ({ ...m, since: new Date(since).toISOString(), shared: shared && { ...shared, until: shared.until && new Date(shared.until).toISOString() } })),
+      models: l.now.models.map(({ id, seconds, since, shared, ...m }) => ({ ...m, since: new Date(since).toISOString(), shared: shared && { ...shared, until: shared.until && new Date(shared.until).toISOString() } })),
       [full ? 'computers' : 'addresses']: Object.entries(l.now.computers).map(([name, c]) => ({ name, ...c, online: !!c.online })),
     }
   } finally { l.close() }

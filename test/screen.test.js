@@ -89,9 +89,9 @@ test('taking a shared model offline ends the sharing and keeps the model', async
 test('the monitor shows speed, context and computers, and the screen leads there and back', async t => {
   const { cli, screen } = await setup((entry, a) => ({ computers: { friend: { url: 'http://127.0.0.1:9' } }, models: { one: { on: { local: entry('one', a) } } } })); t.after(() => cli('stop'))
   cli('start', 'one')
-  const r = await screen([['m monitor', 'm'], [' GB', ''], ['tok/s', TAB], ['tab requests', '?'], ['Press any key', ' '], ['tab requests', 'p'], ['PAUSED', 'q'], ['enter stop', 'q']])
+  const r = await screen([['m monitor', 'm'], [' GB', ''], ['tok/s', 'h'], ['Nothing is recorded yet', 'h'], ['tab log', TAB], ['tab requests', '?'], ['Press any key', ' '], ['tab requests', 'p'], ['PAUSED', 'q'], ['enter stop', 'q']])
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /one +this (Mac|computer) +writing +(4|5)\d tok\/s/); assert.match(r.out, /1K of 4K context/); assert.match(r.out, /friend +not reachable/); assert.match(r.out, /this (Mac|computer) +CPU +\d+% +memory [█░]+ [\d.]+ of [\d.]+ GB/)
+  assert.match(r.out, /one +this (Mac|computer) +writing +(4|5)\d tok\/s/); assert.match(r.out, /1K of 4K context/); assert.match(r.out, /Last minute .*writing \d+%/); assert.match(r.out, /friend +not reachable/); assert.match(r.out, /this (Mac|computer) +CPU +\d+% +memory [█░]+ [\d.]+ of [\d.]+ GB/)
   const m = JSON.parse(cli('monitor', '--json').stdout), [one] = m.models
   assert.equal(one.state, 'writing'); assert.ok(one.speed > 35 && one.speed < 65, String(one.speed)); assert.equal(one.context, 4096); assert.equal(one.shared, null)
   assert.deepEqual(m.computers.map(c => [c.name, c.online]).sort(), [['friend', false], ['local', true]])

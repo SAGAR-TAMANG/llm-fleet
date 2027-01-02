@@ -8,10 +8,6 @@ export const gb = bytes => `${(bytes / 2 ** 30).toFixed(1)}`
 export const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 export const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 export const bar = (part, width) => { const n = Math.round(Math.min(1, Math.max(0, part || 0)) * width); return '█'.repeat(n) + '░'.repeat(width - n) }
-export function spark(values, width) {
-  const v = values.slice(-width), top = Math.max(1, ...v)
-  return v.map(x => x ? '▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(x / top * 7.99))] : ' ').join('').padStart(width)
-}
 /** The closest known word, if what was typed looks like a slip. */
 export function near(word, known) {
   const far = (a, b) => {
