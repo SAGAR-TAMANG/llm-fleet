@@ -91,10 +91,10 @@ llm-fleet computer add friend --url https://your-address.ts.net
 llm-fleet code --friend
 ```
 
-Claude Code starts in the mode that edits files by itself and asks before running commands. To choose another: `llm-fleet code --friend -- --permission-mode plan`.
+Claude Code starts in the mode that edits files by itself and asks before running commands. To choose another: `llm-fleet code --friend --permission-mode plan`. Options like `--continue` and `--resume` go to Claude Code too.
 
 > [!TIP]
-> **If Claude Code is slow,** look at `llm-fleet monitor`. If it mostly reads, something makes the engine forget the conversation: most engines remember only one, so any other request in between means reading it all again. Two people at once do that. So does Claude Code's auto mode in some setups, which asks the model to judge every command. Friends who set up Claude Code themselves should start it with `--permission-mode acceptEdits`.
+> **If Claude Code is slow,** look at `llm-fleet monitor`. If it mostly reads, something makes the engine forget the conversation: most engines remember only one, so any other request in between means reading it all again. Two people at once do that. So does Claude Code's auto mode in some setups, which asks the model to judge every command, and so do its helper agents, which take turns. `llm-fleet code` therefore starts without both; `--helpers` allows the helpers again. Friends who set up Claude Code themselves should start it with `claude --permission-mode acceptEdits --disallowedTools=Agent,Workflow`.
 
 **What protects it.** A [key checker](gateway/gateway.py), one Python file with no dependencies, lets through only requests to the model, and only with a key. Each person has their own key, and removing it works at once. Only hashes of keys are stored. The log holds names, times and results, never prompts; `llm-fleet who` shows it. One request runs at a time, with at most 8 open in total and 3 per key.
 
