@@ -575,7 +575,7 @@ async function key([cmd, name, ...more], on, json) {
 }
 async function menu(cfg) {
   const some = Object.keys(cfg.models).length || running().length || Object.values(cfg.computers).some(c => c.url)
-  if (!interactive() || !some) {
+  if (!interactive()) {
     await status(cfg)
     return console.log(some ? '\nSee "llm-fleet help" for commands.' : '\nNo models yet. See: llm-fleet help')
   }

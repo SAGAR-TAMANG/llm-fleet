@@ -9,7 +9,7 @@ import { fail } from './config.js'
 
 const SSH = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15']
 export const sq = s => `'${String(s).replace(/'/g, `'\\''`)}'`          // quoting for sh
-const psq = s => `'${String(s).replace(/'/g, "''")}'`                    // quoting for PowerShell
+export const psq = s => `'${String(s).replace(/'/g, "''")}'`                    // quoting for PowerShell
 const psArgs = script => ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from("$ProgressPreference='SilentlyContinue'\n" + script, 'utf16le').toString('base64')]
 export const powershell = script => `powershell ${psArgs(script).join(' ')}`
 
@@ -99,6 +99,13 @@ export function run(computer, { unix, windows }) {
   const r = spawnSync(...script(computer, unix, windows), { encoding: 'utf8', timeout: 40000, input: '', windowsHide: true })
   return { ok: r.status === 0, out: (r.stdout || '').replace(/\r/g, '').trim(), err: (r.stderr || '').trim() }
 }
+/** The same without waiting, so that a screen stays alive meanwhile. */
+export const runLater = (computer, { unix, windows }) => new Promise(ok => {
+  const [file, args] = script(computer, unix, windows), p = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 60000 }), out = [], err = []
+  p.stdout.on('data', d => out.push(d)); p.stderr.on('data', d => err.push(d))
+  p.on('error', e => ok({ ok: false, out: '', err: e.message }))
+  p.on('close', code => ok({ ok: code === 0, out: Buffer.concat(out).toString().replace(/\r/g, '').trim(), err: Buffer.concat(err).toString().trim() }))
+})
 /** Words that print the last lines of a file, then whatever was added each time a line arrives on standard input. */
 export function reader(computer, file, lines) {
   const unix = `f=${sq(file)}; n=-1

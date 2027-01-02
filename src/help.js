@@ -38,7 +38,7 @@ const columns = rows => { const w = Math.max(0, ...rows.map(r => r[0].length)); 
 export const overview = settings => `llm-fleet: run, share and use local models on any of your computers
 
 Examples
-  llm-fleet                       pick a model on an interactive screen
+  llm-fleet                       pick or add a model on an interactive screen
   llm-fleet start big --desktop   start "big" on the computer called "desktop"
   llm-fleet code                  Claude Code with the running model
   llm-fleet monitor               watch everything live

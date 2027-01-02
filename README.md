@@ -39,6 +39,14 @@ You need Node 20 or newer on macOS, Linux or Windows, an engine, and a model fil
 
 ```bash
 npm install -g llm-fleet
+llm-fleet
+```
+
+Press `a` there (or Enter, the first time). It finds the model files on your computer, explains where to get one, and says before you add it whether it will fit in the graphics card. The same page adds your other computers, addresses others share with you, and keys. The numbers are estimates.
+
+Everything can also be typed:
+
+```bash
 llm-fleet model add mymodel --path ~/models/model.gguf
 llm-fleet start mymodel
 ```
@@ -115,7 +123,7 @@ Measured from a Mac, with the model on a Windows 11 desktop on the same network.
 
 | Command | What it does |
 |---|---|
-| `llm-fleet` | Interactive screen: pick a model with the arrow keys, then start, stop, share, read its log or open Claude Code |
+| `llm-fleet` | Interactive screen: pick a model with the arrow keys, then start, stop, share, read its log or open Claude Code. `a` adds and removes models, computers and keys |
 | `llm-fleet start MODEL` | Start a model in the background |
 | `llm-fleet code [MODEL]` | Claude Code with the running model |
 | `llm-fleet share [MODEL] [--private]` | Give it an address, for anyone with a key or only your own devices |
