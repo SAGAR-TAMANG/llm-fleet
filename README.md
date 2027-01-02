@@ -4,8 +4,8 @@
 
 <a href="https://sagar-tamang.github.io/llm-fleet/">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/img/film-dark.webp">
-    <img src="docs/img/film-light.webp" alt="Line drawing of a cut-open home. A command typed on a laptop travels along a red line to a desktop in the next room, where a model starts. It answers on the laptop, then on a friend's phone outside the door. When the laptop closes, everything stops.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://sagar-tamang.github.io/llm-fleet/img/film-dark.webp">
+    <img src="https://sagar-tamang.github.io/llm-fleet/img/film-light.webp" alt="Line drawing of a cut-open home. A command typed on a laptop travels along a red line to a desktop in the next room, where a model starts. It answers on the laptop, then on a friend's phone outside the door. When the laptop closes, everything stops.">
   </picture>
 </a>
 
@@ -38,7 +38,7 @@ It replaces a folder of start scripts and the terminal windows you must not clos
 You need Node 20 or newer on a Mac or Linux computer, an engine, and a model file.
 
 ```bash
-npm install -g github:SAGAR-TAMANG/llm-fleet
+npm install -g llm-fleet
 llm-fleet model add mymodel --path ~/models/model.gguf
 llm-fleet start mymodel
 ```
@@ -129,7 +129,7 @@ Without a flag, commands use your default computer. Change it with `llm-fleet co
 
 **For scripts.** `status`, `monitor`, `who` and the lists take `--json`. Errors go to the error output, and a failed command ends with a code other than 0. Colours disappear with `--no-color` or `NO_COLOR=1`.
 
-**Updates.** Once a day, `llm-fleet` asks GitHub for the newest version number, and the screen tells you if there is one. Nothing is installed until you press `u` or run `llm-fleet update`, and only versions that passed the tests are offered. To turn it off, see [CONFIGURATION.md](CONFIGURATION.md).
+**Updates.** Once a day, `llm-fleet` asks npm for the newest version number, and the screen tells you if there is one. Nothing is installed until you press `u` or run `llm-fleet update`, and only versions that passed the tests are offered. To turn it off, see [CONFIGURATION.md](CONFIGURATION.md).
 
 **Tab completion** knows your models, computers and their settings. For zsh, add this to `~/.zshrc`, below `compinit`; `llm-fleet completion -h` has bash and fish.
 

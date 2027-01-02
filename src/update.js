@@ -8,19 +8,17 @@ import { DATA_DIR, fail, write } from './config.js'
 
 const ROOT = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'))
 const REPO = 'SAGAR-TAMANG/llm-fleet', NOTE = path.join(DATA_DIR, 'update.json'), DAY = 864e5
-const LATEST = process.env.LLM_FLEET_RELEASES || `https://github.com/${REPO}/releases/latest`
+const LATEST = process.env.LLM_FLEET_RELEASES || 'https://registry.npmjs.org/llm-fleet/latest'
 export const version = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
 const parts = v => v.split('.').map(Number)
 export function newer(a, b) {
   const x = parts(a), y = parts(b), i = x.findIndex((n, i) => n !== y[i])
   return i >= 0 && x[i] > y[i]
 }
-/** The newest release. GitHub answers with a redirect to it, so nothing is sent but the question. */
+/** The newest version on npm. Nothing is sent but the question. */
 async function latest(wait) {
-  const r = await fetch(LATEST, { redirect: 'manual', signal: AbortSignal.timeout(wait) })
-  await r.body?.cancel()
-  const v = r.headers.get('location')?.match(/\/tag\/v(\d+\.\d+\.\d+)$/)?.[1]
-  if (!v) throw new Error(`no release found (answer ${r.status})`)
+  const r = await fetch(LATEST, { signal: AbortSignal.timeout(wait) }), v = (await r.json().catch(() => ({}))).version
+  if (!r.ok || !/^\d+\.\d+\.\d+$/.test(v)) throw new Error(`no version found (answer ${r.status})`)
   write(NOTE, { checked: Date.now(), latest: v })
   return v
 }
@@ -31,7 +29,7 @@ export function known(cfg) {
   const v = noted().latest
   return !off(cfg) && /^\d+\.\d+\.\d+$/.test(v) && newer(v, version()) ? v : undefined
 }
-/** Asks GitHub if the last time was over a day ago. Being offline is no problem. */
+/** Asks npm if the last time was over a day ago. Being offline is no problem. */
 export async function look(cfg) {
   const last = noted().checked
   if (off(cfg) || (last <= Date.now() && Date.now() - last < DAY)) return
@@ -43,11 +41,11 @@ export function prefix(root = ROOT) {
   return m?.[1]
 }
 export async function update(checkOnly) {
-  const have = version(), v = await latest(10000).catch(e => fail(`Could not ask GitHub for the newest version: ${e.message}.`))
+  const have = version(), v = await latest(10000).catch(e => fail(`Could not ask npm for the newest version: ${e.message}.`))
   if (!newer(v, have)) return console.log(`You have the newest version, ${have}.`)
   if (checkOnly) return console.log(`${v} is available; you have ${have}. Install it with: llm-fleet update\nWhat changed: https://github.com/${REPO}/releases/tag/v${v}`)
   if (fs.existsSync(path.join(ROOT, '.git'))) fail(`${v} is available. This copy is a git checkout, so update it with: git -C '${ROOT}' pull`)
-  const where = prefix(), from = `github:${REPO}#v${v}`
+  const where = prefix(), from = `llm-fleet@${v}`
   if (!where) fail(`${v} is available, but this copy was not installed with "npm install -g" (it is in ${ROOT}). Install it the way you did before, from ${from}`)
   console.log(`Updating ${have} to ${v}...`)
   const r = spawnSync('npm', ['install', '-g', '--no-fund', '--no-audit', '--prefix', where, from], { cwd: os.homedir(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 300000 })
