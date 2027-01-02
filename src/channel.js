@@ -110,11 +110,11 @@ const script = (c, unix, windows) => c.ssh ? ['ssh', [...SSH, '--', c.ssh, isWin
 /** Words that print one line about the computer each time a line arrives on standard input. See machine() in samples.js. */
 export function gauge(computer) {
   const ask = 'nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader,nounits'
-  const unix = `a=0; b=0
+  const unix = `a=0; b=0; cpu() { read -r _ u n s i w q f t _ < /proc/stat; x=$((u+n+s+q+f+t)); y=$((x+i+w)); }
 while read -r _; do
   o=; if [ -r /proc/stat ]; then
-    read -r _ u n s i w q f t _ < /proc/stat; x=$((u+n+s+q+f+t)); y=$((x+i+w))
-    [ $b -gt 0 ] && [ $y -gt $b ] && o="cpu=$((100*(x-a)/(y-b)))"; a=$x; b=$y
+    [ $b -eq 0 ] && { cpu; a=$x; b=$y; sleep 0.3; }          # busy since the last look, so the first time look twice
+    cpu; [ $y -gt $b ] && o="cpu=$((100*(x-a)/(y-b)))"; a=$x; b=$y
     o="$o|mem=$(awk '/^MemTotal/{t=$2} /^MemAvailable/{v=$2} END{printf "%.0f,%.0f",(t-v)*1024,t*1024}' /proc/meminfo)"
   else
     c=$(sysctl -n hw.ncpu); m=$(sysctl -n hw.memsize); v=$(memory_pressure -Q | sed -n 's/.*percentage: *\\([0-9]*\\)%.*/\\1/p')
