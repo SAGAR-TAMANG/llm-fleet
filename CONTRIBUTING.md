@@ -35,4 +35,6 @@ node bin/llm-fleet.js help
 | `docs/` | The website. `figure.js` draws the home in Figure 1 |
 | `film/` | Turns that drawing into the film in the README |
 
+**Releasing.** Change the version with `npm version minor --no-git-tag-version`, push it to `main`, and publish a release on GitHub with the same number, such as `v0.4.0`. The tests run again, and if they pass, that version goes to npm. A release marked as a pre-release goes to the `next` channel, which nobody gets by default.
+
 **Security problems.** Please do not open a public issue with details. Contact me through [sagartamang.com](https://sagartamang.com/) first.

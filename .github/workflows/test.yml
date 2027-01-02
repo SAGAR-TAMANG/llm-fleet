@@ -2,6 +2,8 @@ name: Tests
 on:
   push:
   pull_request:
+  release:
+    types: [published]
 permissions:
   contents: read
 jobs:
@@ -25,12 +27,12 @@ jobs:
         run: |
           text=$(sed -n '/failing tests/,$p' test.log | tail -60)
           echo "::error title=Failed test::${text//$'\n'/%0A}"
-  release:          # a new version number on main goes to npm and becomes a release, but only after every test above passed
+  npm:          # publishing a release on GitHub sends that version to npm, but only after every test above passed
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write          # npm trusts this workflow, so no password or token is stored
     steps:
       - uses: actions/checkout@v5
@@ -40,10 +42,10 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          CHANNEL: ${{ github.event.release.prerelease && 'next' || 'latest' }}
         run: |
           v=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$v" ]; then echo "::error::The release is called $TAG, but package.json says $v. They must match: v$v"; exit 1; fi
           if [ -n "$(npm view "llm-fleet@$v" version 2>/dev/null)" ]; then echo "$v is already on npm"
-          else npm install -g npm@11 && npm publish; fi
-          if gh release view "v$v" > /dev/null 2>&1; then echo "v$v is already released"
-          else gh release create "v$v" --target "$GITHUB_SHA" --title "v$v" --generate-notes; fi
+          else npm install -g npm@11 && npm publish --tag "$CHANNEL"; fi
