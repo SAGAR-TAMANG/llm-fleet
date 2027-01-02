@@ -28,6 +28,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: pip install pywinpty==2.0.15 pyte==0.8.2          # a terminal to type into
       - run: npm test > test.log 2>&1 || { cat test.log; exit 1; }
+      - if: runner.os == 'Windows'          # temporary: finds tests that fail now and then
+        run: for i in 1 2; do NO_UPDATE_NOTIFIER=1 node --test --test-reporter=spec test/screen.test.js test/update.test.js > test.log 2>&1 || { cat test.log; exit 1; }; done
       - name: Show what failed on the summary page
         if: failure()
         run: |
